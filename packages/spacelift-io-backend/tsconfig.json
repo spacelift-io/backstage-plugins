@@ -11,8 +11,9 @@
     "forceConsistentCasingInFileNames": true,
     "strict": true,
     "skipLibCheck": true,
+    "types": ["node", "jest"],
     "declarationDir": "../../dist-types/packages/spacelift-io-backend/src"
   },
   "include": ["src"],
-  "exclude": ["**/*.test.ts", "**/*.js", "dev"]
+  "exclude": ["**/*.js", "dev"]
 }

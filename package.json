@@ -10,8 +10,13 @@
     "test:ci": "yarn workspaces foreach -A -p run test --all --watchAll=false --ci --coverage"
   },
   "devDependencies": {
+    "@backstage/cli-defaults": "^0.1.8",
+    "@jest/environment-jsdom-abstract": "^30.5.0",
+    "@types/jest": "^30.0.0",
     "eslint": "^8.0.0",
-    "typescript": "~5.4.5"
+    "jest": "^30.5.0",
+    "jsdom": "^27.1.0",
+    "typescript": "~5.9.0"
   },
   "packageManager": "yarn@4.9.1"
 }

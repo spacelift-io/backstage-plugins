@@ -112,13 +112,12 @@ Ensure that your Backstage instance has appropriate general permissions set up t
 
 This plugin requires:
 
-- `@backstage/core-components` >= 0.17.1
-- `@backstage/core-plugin-api` >= 1.10.6
-- `@backstage/plugin-catalog-react` >= 1.17.0
+- `@backstage/core-components` >= 0.18.16
+- `@backstage/core-plugin-api` >= 1.13.0
+- `@backstage/frontend-plugin-api` >= 1.0.0
+- `@backstage/plugin-catalog-react` >= 4.0.0
 
-The legacy (`FlatRoutes`) integration is compatible with Backstage 1.17.0 or later.
-
-The `/alpha` new frontend system integration requires `@backstage/frontend-plugin-api` >= 0.17.0 and is supported on Backstage 1.51.0 or later.
+It is compatible with Backstage 1.57.0 or later (both the legacy `FlatRoutes` integration and the `/alpha` new frontend system integration).
 
 ## Backend Plugin
 

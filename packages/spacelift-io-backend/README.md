@@ -56,11 +56,11 @@ This is useful for environments where you want to provide visibility into Spacel
 
 This plugin requires:
 
-- `@backstage/backend-plugin-api` >= 1.3.0
-- `@backstage/backend-defaults` >= 0.9.0
-- `@backstage/catalog-client` >= 1.9.1
+- `@backstage/backend-plugin-api` >= 1.12.0
+- `@backstage/backend-defaults` >= 0.19.1
+- `@backstage/catalog-client` >= 1.16.4
 
-It is compatible with Backstage 1.17.0 or later.
+It is compatible with Backstage 1.57.0 or later.
 
 ## Frontend Plugin
 
