@@ -2,15 +2,15 @@ import { LoggerService } from '@backstage/backend-plugin-api';
 import { Stack, TriggerRunResponse } from '../../types';
 
 export type SpaceliftServiceCtx = {
-  api: {
-    hostUrl: string;
-    apiKey: string;
-    apiSecret: string;
-  };
+  hostUrl: string;
   logger: LoggerService;
 };
 
+/**
+ * Every call takes the access token to act with. In API key mode that is the
+ * token minted from the shared key; in OAuth mode it is the calling user's token.
+ */
 export type SpaceliftService = {
-  getStacks: () => Promise<Stack[]>;
-  triggerRun: (stackId: string) => Promise<TriggerRunResponse>;
+  getStacks: (accessToken: string) => Promise<Stack[]>;
+  triggerRun: (accessToken: string, stackId: string) => Promise<TriggerRunResponse>;
 };

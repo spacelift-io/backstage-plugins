@@ -1,77 +1,27 @@
-import { gql, request } from 'graphql-request';
-import { validateStacks, validateTriggerRunResult } from '../../helpers/validations';
-import { SpaceliftService, SpaceliftServiceCtx } from './types';
+import { gql, request } from "graphql-request";
+import {
+  validateStacks,
+  validateTriggerRunResult,
+} from "../../helpers/validations";
+import { SpaceliftService, SpaceliftServiceCtx } from "./types";
 
-export async function createSpaceliftService({
-  api,
+export function createSpaceliftService({
+  hostUrl,
   logger,
-}: SpaceliftServiceCtx): Promise<SpaceliftService> {
-  const apiUrl = `https://${api.hostUrl}/graphql`;
-  let apiToken: string | null = null;
-  let tokenExpiry: Date | null = null;
-
-  const getToken = async (): Promise<string> => {
-    if (apiToken && tokenExpiry && new Date() < tokenExpiry) {
-      logger.info('Using cached API token');
-      return apiToken;
-    }
-
-    if (apiToken && tokenExpiry && new Date() >= tokenExpiry) {
-      logger.info('Cached API token expired, clearing cache');
-      apiToken = null;
-      tokenExpiry = null;
-    }
-
-    logger.info('Fetching new API token');
-
-    const getSpaceliftTokenMutation = gql`
-      mutation GetSpaceliftToken($apiKey: ID!, $apiSecret: String!) {
-        apiKeyUser(id: $apiKey, secret: $apiSecret) {
-          id
-          jwt
-        }
-      }
-    `;
-
-    try {
-      const response = await request<{ apiKeyUser: { jwt: string } }>(
-        apiUrl,
-        getSpaceliftTokenMutation,
-        {
-          apiKey: api.apiKey,
-          apiSecret: api.apiSecret,
-        }
-      );
-      apiToken = response.apiKeyUser.jwt;
-      // Tokens are short-lived, set expiry to 1 minute from now
-      tokenExpiry = new Date(new Date().getTime() + 60 * 1000);
-      logger.info('New API token fetched and cached');
-      return apiToken;
-    } catch (error) {
-      logger.error('Error fetching JWT:', error as Error);
-      apiToken = null;
-      tokenExpiry = null;
-      throw new Error(
-        `Failed to authenticate with Spacelift API: ${
-          error instanceof Error ? error.message : 'Unknown error'
-        }`
-      );
-    }
-  };
+}: SpaceliftServiceCtx): SpaceliftService {
+  const apiUrl = `https://${hostUrl}/graphql`;
 
   return {
-    getStacks: async () => {
-      const currentToken = await getToken();
-
+    getStacks: async (accessToken) => {
       const stacksQuery = gql`
-        query GetStacks () {
+        query GetStacks {
           stacks {
             id
-            name,
-            description,
-            labels,
-            state,
-            branch,
+            name
+            description
+            labels
+            state
+            branch
             spaceDetails {
               id
               name
@@ -80,22 +30,20 @@ export async function createSpaceliftService({
         }
       `;
 
-      logger.info('Fetching stacks');
+      logger.info("Fetching stacks");
       const rawResponse = await request<{ stacks: unknown[] }>(
         apiUrl,
         stacksQuery,
         {},
-        { Authorization: `Bearer ${currentToken}` }
+        { Authorization: `Bearer ${accessToken}` },
       );
 
       const validationResult = validateStacks(rawResponse.stacks);
 
-      logger.info('Stacks fetched and validated successfully 🎉');
+      logger.info("Stacks fetched and validated successfully 🎉");
       return validationResult;
     },
-    triggerRun: async (stackId: string) => {
-      const currentToken = await getToken();
-
+    triggerRun: async (accessToken, stackId) => {
       const triggerRunMutation = gql`
         mutation TriggerRun($stackId: ID!) {
           runTrigger(stack: $stackId) {
@@ -110,12 +58,14 @@ export async function createSpaceliftService({
         apiUrl,
         triggerRunMutation,
         { stackId },
-        { Authorization: `Bearer ${currentToken}` }
+        { Authorization: `Bearer ${accessToken}` },
       );
 
       const validationResult = validateTriggerRunResult(rawResponse.runTrigger);
 
-      logger.info(`Run triggered and validated successfully for stack ${stackId} 🎉`);
+      logger.info(
+        `Run triggered and validated successfully for stack ${stackId} 🎉`,
+      );
       return validationResult;
     },
   };

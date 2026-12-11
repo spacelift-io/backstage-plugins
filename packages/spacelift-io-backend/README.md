@@ -26,17 +26,37 @@ This backend plugin for Backstage integrates with Spacelift to provide informati
 
 ## Configuration
 
-To use this plugin, you need to configure it in your `app-config.yaml`. Add the following section:
+To use this plugin, you need to configure it in your `app-config.yaml`.
+
+### Per-User Authentication (OAuth — Recommended)
+
+Provide `auth.tokenEncryptionKey` to enable per-user OAuth, so each Backstage user connects their own Spacelift account and requests run with that user's permissions:
 
 ```yaml
 spacelift:
   hostUrl: '<your-subdomain>.app.spacelift.io' # Your Spacelift instance URL (WITHOUT https://)
-  apiKey: ${SPACELIFT_API_KEY} # Your Spacelift API Key ID
-  apiSecret: ${SPACELIFT_API_SECRET} # Your Spacelift API Key Secret
   readOnly: false # Optional: Set to true to disable trigger functionality (default: false)
+  auth:
+    tokenEncryptionKey: ${SPACELIFT_TOKEN_ENCRYPTION_KEY} # Encrypts stored OAuth tokens at rest
 ```
 
-Make sure to replace `<your-subdomain>` with your actual Spacelift subdomain.
+Make sure to replace `<your-subdomain>` with your actual Spacelift subdomain. Requests from a user who has not connected their Spacelift account return `401` with `code: SPACELIFT_NOT_CONNECTED`.
+
+The plugin registers itself as an OAuth client on your Spacelift account the first time a user connects. The callback URL is `<backend baseUrl>/api/spacelift-io/oauth/callback`. If your Backstage backend is served from an HTTPS host other than `localhost`, a Spacelift account admin must allow that host for OAuth redirects first.
+
+### Legacy Shared API Key Mode
+
+To use the legacy mode where every request runs with a single shared API key, provide `apiKey` and `apiSecret` under `auth` instead of `tokenEncryptionKey`:
+
+```yaml
+spacelift:
+  hostUrl: '<your-subdomain>.app.spacelift.io' # Your Spacelift instance URL (WITHOUT https://)
+  readOnly: false # Optional: Set to true to disable trigger functionality (default: false)
+  auth:
+    apiKey: ${SPACELIFT_API_KEY} # Your Spacelift API Key ID
+    apiSecret: ${SPACELIFT_API_SECRET} # Your Spacelift API Key Secret
+```
+
 The `apiKey` and `apiSecret` should be stored securely, for example, as environment variables.
 
 ### Read-Only Mode

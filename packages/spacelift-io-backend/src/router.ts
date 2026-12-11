@@ -1,8 +1,21 @@
-import { HttpAuthService, LoggerService } from '@backstage/backend-plugin-api';
+import { LoggerService } from '@backstage/backend-plugin-api';
 import express from 'express';
 import Router from 'express-promise-router';
 import { ClientError } from 'graphql-request';
 import { SpaceliftService } from './services/Spacelift/types';
+
+function graphqlErrorStatus(error: ClientError, message: string): number {
+  const responseStatus = error.response.status;
+  if (responseStatus && responseStatus >= 400) {
+    return responseStatus;
+  }
+
+  if (message.toLowerCase().startsWith('unauthorized')) {
+    return 403;
+  }
+
+  return 500;
+}
 
 // Helper to map service errors to HTTP responses
 function handleError(res: express.Response, logger: LoggerService, error: any, context: string) {
@@ -11,7 +24,7 @@ function handleError(res: express.Response, logger: LoggerService, error: any, c
   if (error instanceof ClientError) {
     const gqlError = error.response.errors?.[0];
     const message = gqlError?.message || 'GraphQL request failed';
-    const statusCode = error.response.status ?? 500;
+    const statusCode = graphqlErrorStatus(error, message);
 
     res.status(statusCode).json({ error: message, details: gqlError?.extensions });
     return;
@@ -19,7 +32,10 @@ function handleError(res: express.Response, logger: LoggerService, error: any, c
 
   // Other errors (e.g., network issues, unexpected errors in service)
   if (error.status && typeof error.status === 'number') {
-    res.status(error.status).json({ error: error.message || 'An internal error occurred' });
+    res.status(error.status).json({
+      error: error.message || 'An internal error occurred',
+      ...(error.code ? { code: error.code } : {}),
+    });
   } else {
     res.status(500).json({ error: 'An unexpected internal error occurred' });
   }
@@ -29,11 +45,12 @@ export async function createRouter({
   spaceliftService,
   logger,
   readOnly,
+  getAccessToken,
 }: {
-  httpAuth: HttpAuthService;
   spaceliftService: SpaceliftService;
   logger: LoggerService;
   readOnly: boolean;
+  getAccessToken: (req: express.Request) => Promise<string>;
 }): Promise<express.Router> {
   const router = Router();
   router.use(express.json());
@@ -43,9 +60,10 @@ export async function createRouter({
     res.json({ status: 'ok' });
   });
 
-  router.get('/stacks', async (_req, res) => {
+  router.get('/stacks', async (req, res) => {
     try {
-      const stacks = await spaceliftService.getStacks();
+      const accessToken = await getAccessToken(req);
+      const stacks = await spaceliftService.getStacks(accessToken);
       res.json(stacks);
     } catch (error) {
       handleError(res, logger, error, 'Error fetching stacks');
@@ -54,15 +72,16 @@ export async function createRouter({
 
   router.post('/stacks/:stackId/trigger', async (req, res) => {
     if (readOnly) {
-      res.status(403).json({ 
-        error: 'Trigger functionality is disabled. Plugin is in read-only mode.' 
+      res.status(403).json({
+        error: 'Trigger functionality is disabled. Plugin is in read-only mode.',
       });
       return;
     }
 
     const { stackId } = req.params;
     try {
-      const runTrigger = await spaceliftService.triggerRun(stackId);
+      const accessToken = await getAccessToken(req);
+      const runTrigger = await spaceliftService.triggerRun(accessToken, stackId);
       res.json(runTrigger);
     } catch (error) {
       handleError(res, logger, error, `Error triggering run for stack ${stackId}`);
