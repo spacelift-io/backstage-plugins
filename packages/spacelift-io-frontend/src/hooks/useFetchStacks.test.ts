@@ -1,6 +1,6 @@
 import { useApi } from '@backstage/core-plugin-api';
 import { act, renderHook } from '@testing-library/react';
-import { generateMockStacks } from '../../../spacelift-io-backend/src/__test__/mocks/stack';
+import { generateMockStacks } from '../__test__/mocks/stacks';
 import { POLL_INTERVAL } from '../constants';
 import { useFetchStacks } from './useFetchStacks';
 

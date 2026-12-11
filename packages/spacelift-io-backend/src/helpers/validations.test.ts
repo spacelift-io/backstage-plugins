@@ -17,7 +17,7 @@ describe('Common Validations', () => {
 
     it('should throw an error for invalid stacks data (e.g., not an array)', () => {
       const invalidStacks = { id: 'not-an-array' };
-      expect(() => validateStacks(invalidStacks)).toThrowError(/^Invalid stack: /);
+      expect(() => validateStacks(invalidStacks)).toThrow(/^Invalid stack: /);
     });
 
     it('should throw an error for stacks array with invalid item', () => {
@@ -25,12 +25,12 @@ describe('Common Validations', () => {
         mockStack,
         { ...mockStack, id: undefined }, // Missing required id
       ];
-      expect(() => validateStacks(invalidItemStacks)).toThrowError(/^Invalid stack: /);
+      expect(() => validateStacks(invalidItemStacks)).toThrow(/^Invalid stack: /);
     });
 
     it('should throw an error if an item in the array has an invalid state', () => {
       const stacksWithInvalidState = [mockStack, { ...mockStack, state: 'INVALID_STATE' }];
-      expect(() => validateStacks(stacksWithInvalidState)).toThrowError(/^Invalid stack: /);
+      expect(() => validateStacks(stacksWithInvalidState)).toThrow(/^Invalid stack: /);
     });
   });
 
@@ -46,7 +46,7 @@ describe('Common Validations', () => {
 
     it('should throw an error for an invalid trigger run result (e.g., missing id)', () => {
       const invalidResult = { state: 'QUEUED' };
-      expect(() => validateTriggerRunResult(invalidResult)).toThrowError(
+      expect(() => validateTriggerRunResult(invalidResult)).toThrow(
         /^Invalid run trigger result: /
       );
     });

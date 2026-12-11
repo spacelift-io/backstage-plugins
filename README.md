@@ -130,12 +130,12 @@ Contributions are welcome! Please open an issue to discuss potential changes.
 
 These plugins are compatible with:
 
-| Plugin   | Backstage Compatibility                                                                           |
-| -------- | ------------------------------------------------------------------------------------------------- |
-| Frontend | Requires Backstage `@backstage/core-components` >= 0.17.1, `@backstage/core-plugin-api` >= 1.10.6 |
-| Backend  | Requires Backstage `@backstage/backend-plugin-api` >= 1.3.0                                       |
+| Plugin   | Backstage Compatibility                                                                                                             |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Frontend | Requires Backstage `@backstage/core-components` >= 0.18.16, `@backstage/core-plugin-api` >= 1.13.0, `@backstage/frontend-plugin-api` >= 1.0.0 |
+| Backend  | Requires Backstage `@backstage/backend-plugin-api` >= 1.12.0                                                                        |
 
-We recommend using these plugins with Backstage version 1.17.0 or later to ensure full compatibility.
+We recommend using these plugins with Backstage version 1.57.0 or later to ensure full compatibility.
 
 ## License
 
