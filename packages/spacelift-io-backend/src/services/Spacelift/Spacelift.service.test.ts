@@ -2,7 +2,6 @@ import { mockServices } from '@backstage/backend-test-utils';
 import { request } from 'graphql-request';
 import { generateMockStacks, mockStack } from '../../__test__/mocks/stack';
 import { createSpaceliftService } from './Spacelift.service';
-import { SpaceliftServiceCtx } from './types';
 
 // Mock graphql-request
 jest.mock('graphql-request', () => ({
@@ -12,238 +11,94 @@ jest.mock('graphql-request', () => ({
 
 const mockLogger = mockServices.logger.mock();
 
-const mockApiConfig = {
-  hostUrl: 'test.spacelift.io',
-  apiKey: 'test-key',
-  apiSecret: 'test-secret',
-};
-
-const mockServiceContext: SpaceliftServiceCtx = {
-  api: mockApiConfig,
-  logger: mockLogger,
-};
+const hostUrl = 'test.spacelift.io';
+const endpoint = `https://${hostUrl}/graphql`;
+const accessToken = 'test-access-token';
+const authorizationHeader = { Authorization: `Bearer ${accessToken}` };
 
 const checkGqlQuery = (query: string) => {
   return expect.arrayContaining([expect.stringContaining(query)]);
 };
 
-const endpoint = `https://${mockApiConfig.hostUrl}/graphql`;
-const authorizationHeader = (token: string) => ({ Authorization: `Bearer ${token}` });
-
 describe('createSpaceliftService', () => {
-  let service: Awaited<ReturnType<typeof createSpaceliftService>>;
+  let service: ReturnType<typeof createSpaceliftService>;
 
-  beforeEach(async () => {
+  beforeEach(() => {
     jest.clearAllMocks();
-    service = await createSpaceliftService(mockServiceContext);
-  });
-
-  describe('getToken', () => {
-    it('should fetch a new token if not cached', async () => {
-      (request as jest.Mock).mockResolvedValueOnce({ apiKeyUser: { jwt: 'new-jwt-token' } });
-      (request as jest.Mock).mockResolvedValueOnce({ stacks: [] });
-      await service.getStacks();
-
-      expect(request).toHaveBeenCalledTimes(2);
-      expect(request).toHaveBeenNthCalledWith(
-        1,
-        endpoint,
-        checkGqlQuery('mutation GetSpaceliftToken'),
-        { apiKey: mockApiConfig.apiKey, apiSecret: mockApiConfig.apiSecret }
-      );
-      // Second call: getStacks
-      expect(request).toHaveBeenNthCalledWith(
-        2,
-        endpoint,
-        checkGqlQuery('query GetStacks'),
-        {},
-        authorizationHeader('new-jwt-token')
-      );
-    });
-
-    it('should use a cached token if available and not expired', async () => {
-      const cachedToken = 'cached-jwt-token';
-      (request as jest.Mock).mockResolvedValueOnce({ apiKeyUser: { jwt: cachedToken } });
-      (request as jest.Mock).mockResolvedValueOnce({ stacks: [] });
-      await service.getStacks();
-
-      (request as jest.Mock).mockResolvedValueOnce({ stacks: [mockStack] });
-      await service.getStacks();
-
-      expect(request).toHaveBeenCalledTimes(3);
-      expect(request).toHaveBeenNthCalledWith(
-        1,
-        endpoint,
-        checkGqlQuery('mutation GetSpaceliftToken'),
-        { apiKey: mockApiConfig.apiKey, apiSecret: mockApiConfig.apiSecret }
-      );
-      expect(request).toHaveBeenNthCalledWith(
-        2,
-        endpoint,
-        checkGqlQuery('query GetStacks'),
-        {},
-        authorizationHeader(cachedToken)
-      );
-      expect(request).toHaveBeenNthCalledWith(
-        3,
-        endpoint,
-        checkGqlQuery('query GetStacks'),
-        {},
-        authorizationHeader(cachedToken)
-      );
-    });
-
-    it('should re-fetch token if cached token is expired', async () => {
-      jest.useFakeTimers();
-      const expiringToken = 'expiring-jwt-token';
-      const newFreshToken = 'new-after-expiry-token';
-
-      (request as jest.Mock).mockResolvedValueOnce({ apiKeyUser: { jwt: expiringToken } });
-      (request as jest.Mock).mockResolvedValueOnce({ stacks: [] });
-      await service.getStacks();
-
-      jest.advanceTimersByTime(70 * 1000); // Simulate time passing
-
-      (request as jest.Mock).mockResolvedValueOnce({
-        apiKeyUser: { jwt: newFreshToken },
-      });
-      (request as jest.Mock).mockResolvedValueOnce({ stacks: [mockStack] });
-      await service.getStacks();
-
-      expect(request).toHaveBeenCalledTimes(4);
-      expect(request).toHaveBeenNthCalledWith(
-        1,
-        endpoint,
-        checkGqlQuery('mutation GetSpaceliftToken'),
-        { apiKey: mockApiConfig.apiKey, apiSecret: mockApiConfig.apiSecret }
-      );
-      expect(request).toHaveBeenNthCalledWith(
-        2,
-        endpoint,
-        checkGqlQuery('query GetStacks'),
-        {},
-        authorizationHeader(expiringToken)
-      );
-      expect(request).toHaveBeenNthCalledWith(
-        3,
-        endpoint,
-        checkGqlQuery('mutation GetSpaceliftToken'),
-        { apiKey: mockApiConfig.apiKey, apiSecret: mockApiConfig.apiSecret }
-      );
-      expect(request).toHaveBeenNthCalledWith(
-        4,
-        endpoint,
-        checkGqlQuery('query GetStacks'),
-        {},
-        authorizationHeader(newFreshToken)
-      );
-      jest.clearAllTimers();
-      jest.useRealTimers();
-    });
-
-    it('should throw if token fetching fails', async () => {
-      (request as jest.Mock).mockRejectedValueOnce(new Error('Failed to fetch token'));
-      await expect(service.getStacks()).rejects.toThrow('Failed to fetch token');
-
-      (request as jest.Mock).mockRejectedValueOnce('Failed with unknown error');
-      await expect(service.getStacks()).rejects.toThrow('Unknown error');
-    });
+    service = createSpaceliftService({ hostUrl, logger: mockLogger });
   });
 
   describe('getStacks', () => {
-    const mockToken = 'test-jwt-token';
-
-    beforeEach(() => {
-      (request as jest.Mock).mockResolvedValueOnce({ apiKeyUser: { jwt: mockToken } });
-    });
-
-    it('should fetch and validate stacks successfully', async () => {
+    it('should send the given access token and return validated stacks', async () => {
       const mockStacksData = generateMockStacks(5);
-      (request as jest.Mock).mockResolvedValueOnce({ stacks: mockStacksData }); // Mock for the getStacks query itself
+      (request as jest.Mock).mockResolvedValueOnce({ stacks: mockStacksData });
 
-      const stacks = await service.getStacks();
+      const stacks = await service.getStacks(accessToken);
 
-      expect(request).toHaveBeenCalledTimes(2); // 1 for token (in beforeEach), 1 for getStacks
-
-      // First call: getToken (mocked in beforeEach)
-      expect(request).toHaveBeenNthCalledWith(
-        1,
-        endpoint,
-        checkGqlQuery('mutation GetSpaceliftToken'),
-        { apiKey: mockApiConfig.apiKey, apiSecret: mockApiConfig.apiSecret }
-      );
-      expect(request).toHaveBeenNthCalledWith(
-        2,
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(request).toHaveBeenCalledWith(
         endpoint,
         checkGqlQuery('query GetStacks'),
         {},
-        authorizationHeader(mockToken)
+        authorizationHeader
       );
       expect(stacks).toEqual(mockStacksData);
     });
 
     it('should throw if API returns invalid stack data', async () => {
-      const invalidMockStacks = [{ id: 'stack1', name: 123 }];
-      (request as jest.Mock).mockResolvedValueOnce({ stacks: invalidMockStacks }); // Mock for getStacks query
+      (request as jest.Mock).mockResolvedValueOnce({ stacks: [{ id: 'stack1', name: 123 }] });
 
-      await expect(service.getStacks()).rejects.toThrow(/Invalid stack:/g);
-
-      expect(request).toHaveBeenCalledTimes(2); // Token call + getStacks call
+      await expect(service.getStacks(accessToken)).rejects.toThrow(/Invalid stack:/g);
     });
 
     it('should throw if API call for stacks fails', async () => {
-      (request as jest.Mock).mockRejectedValueOnce(new Error('API error fetching stacks')); // Mock for getStacks query
+      (request as jest.Mock).mockRejectedValueOnce(new Error('API error fetching stacks'));
 
-      await expect(service.getStacks()).rejects.toThrow(/API error fetching stacks/g);
-      expect(request).toHaveBeenCalledTimes(2); // Token call + getStacks call
+      await expect(service.getStacks(accessToken)).rejects.toThrow(/API error fetching stacks/g);
+    });
+
+    it('should return the stacks it validated', async () => {
+      (request as jest.Mock).mockResolvedValueOnce({ stacks: [mockStack] });
+
+      await expect(service.getStacks(accessToken)).resolves.toEqual([mockStack]);
     });
   });
 
   describe('triggerRun', () => {
     const stackId = 'test-stack-id';
-    const mockToken = 'test-jwt-token'; // Consistent token for this describe block
 
-    beforeEach(() => {
-      (request as jest.Mock).mockResolvedValueOnce({ apiKeyUser: { jwt: mockToken } });
-    });
-
-    it('should trigger a run and validate result successfully', async () => {
+    it('should trigger a run with the given access token and validate the result', async () => {
       const mockRunResultData = { id: 'run1', state: 'QUEUED' };
-      (request as jest.Mock).mockResolvedValueOnce({ runTrigger: mockRunResultData }); // Mock for triggerRun mutation
+      (request as jest.Mock).mockResolvedValueOnce({ runTrigger: mockRunResultData });
 
-      const result = await service.triggerRun(stackId);
+      const result = await service.triggerRun(accessToken, stackId);
 
-      expect(request).toHaveBeenCalledTimes(2); // 1 for token, 1 for triggerRun
-      // First call: getToken (mocked in beforeEach)
-      expect(request).toHaveBeenNthCalledWith(
-        1,
-        endpoint,
-        checkGqlQuery('mutation GetSpaceliftToken'),
-        { apiKey: mockApiConfig.apiKey, apiSecret: mockApiConfig.apiSecret }
-      );
-      expect(request).toHaveBeenNthCalledWith(
-        2,
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(request).toHaveBeenCalledWith(
         endpoint,
         checkGqlQuery('mutation TriggerRun'),
         { stackId },
-        authorizationHeader(mockToken)
+        authorizationHeader
       );
       expect(result).toEqual(mockRunResultData);
     });
 
     it('should throw if API returns invalid run trigger data', async () => {
-      const invalidMockRunResult = { id: 'run1', state: 123 };
-      (request as jest.Mock).mockResolvedValueOnce({ runTrigger: invalidMockRunResult }); // Mock for triggerRun mutation
+      (request as jest.Mock).mockResolvedValueOnce({
+        runTrigger: { id: 'run1', state: 123 },
+      });
 
-      await expect(service.triggerRun(stackId)).rejects.toThrow(/Invalid run trigger result:/g);
-      expect(request).toHaveBeenCalledTimes(2); // Token call + triggerRun call
+      await expect(service.triggerRun(accessToken, stackId)).rejects.toThrow(
+        /Invalid run trigger result:/g
+      );
     });
 
     it('should throw if API call for triggering run fails', async () => {
-      (request as jest.Mock).mockRejectedValueOnce(new Error('API error triggering run')); // Mock for triggerRun mutation
+      (request as jest.Mock).mockRejectedValueOnce(new Error('API error triggering run'));
 
-      await expect(service.triggerRun(stackId)).rejects.toThrow('API error triggering run');
-      expect(request).toHaveBeenCalledTimes(2); // Token call + triggerRun call
+      await expect(service.triggerRun(accessToken, stackId)).rejects.toThrow(
+        'API error triggering run'
+      );
     });
   });
 });

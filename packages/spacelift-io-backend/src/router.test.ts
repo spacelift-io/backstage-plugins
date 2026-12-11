@@ -1,10 +1,11 @@
-import { HttpAuthService, LoggerService } from '@backstage/backend-plugin-api';
+import { LoggerService } from '@backstage/backend-plugin-api';
 import { mockServices } from '@backstage/backend-test-utils';
 import express from 'express';
 import { ClientError, GraphQLResponse } from 'graphql-request'; // Keep this import
 import request from 'supertest';
 import { generateMockStacks } from './__test__/mocks/stack';
 import { createRouter } from './router';
+import { SpaceliftNotConnectedError } from './helpers/errors';
 import { SpaceliftService } from './services/Spacelift/types';
 
 // Mock SpaceliftService
@@ -14,10 +15,8 @@ const mockSpaceliftService = {
 } as jest.Mocked<SpaceliftService>;
 
 const mockLogger = mockServices.logger.mock() as jest.Mocked<LoggerService>; // Added type assertion
-const mockHttpAuth: jest.Mocked<HttpAuthService> = {
-  credentials: jest.fn(),
-  issueUserCookie: jest.fn(),
-};
+const mockGetAccessToken = jest.fn();
+const userAccessToken = 'user-access-token';
 
 describe('createRouter', () => {
   let app: express.Express;
@@ -27,7 +26,7 @@ describe('createRouter', () => {
     const router = await createRouter({
       logger: mockLogger,
       spaceliftService: mockSpaceliftService,
-      httpAuth: mockHttpAuth,
+      getAccessToken: mockGetAccessToken,
       readOnly: false,
     });
     app = express().use(router);
@@ -35,7 +34,7 @@ describe('createRouter', () => {
     const readOnlyRouter = await createRouter({
       logger: mockLogger,
       spaceliftService: mockSpaceliftService,
-      httpAuth: mockHttpAuth,
+      getAccessToken: mockGetAccessToken,
       readOnly: true,
     });
     readOnlyApp = express().use(readOnlyRouter);
@@ -43,6 +42,7 @@ describe('createRouter', () => {
 
   beforeEach(() => {
     jest.resetAllMocks();
+    mockGetAccessToken.mockResolvedValue(userAccessToken);
   });
 
   describe('GET /health', () => {
@@ -63,7 +63,20 @@ describe('createRouter', () => {
 
       expect(response.status).toEqual(200);
       expect(response.body).toEqual(mockStacks);
-      expect(mockSpaceliftService.getStacks).toHaveBeenCalledTimes(1);
+      expect(mockSpaceliftService.getStacks).toHaveBeenCalledWith(userAccessToken);
+    });
+
+    it('should return 401 with SPACELIFT_NOT_CONNECTED when the user has no connection', async () => {
+      mockGetAccessToken.mockRejectedValueOnce(new SpaceliftNotConnectedError());
+
+      const response = await request(app).get('/stacks');
+
+      expect(response.status).toEqual(401);
+      expect(response.body).toEqual({
+        error: 'Connect your Spacelift account to continue',
+        code: 'SPACELIFT_NOT_CONNECTED',
+      });
+      expect(mockSpaceliftService.getStacks).not.toHaveBeenCalled();
     });
 
     it('should return 500 if service throws an error', async () => {
@@ -130,7 +143,7 @@ describe('createRouter', () => {
 
       expect(response.status).toEqual(200);
       expect(response.body).toEqual(mockTriggerResult);
-      expect(mockSpaceliftService.triggerRun).toHaveBeenCalledWith(stackId);
+      expect(mockSpaceliftService.triggerRun).toHaveBeenCalledWith(userAccessToken, stackId);
     });
 
     it('should return 500 if service throws an error', async () => {
@@ -165,6 +178,48 @@ describe('createRouter', () => {
         `Error triggering run for stack ${stackId}:`,
         expect.any(ClientError)
       );
+    });
+
+    it('should return 403 when GraphQL returns an unauthorized error with HTTP 200', async () => {
+      const mockErrorResponse = {
+        data: null,
+        errors: [
+          {
+            message:
+              "unauthorized: you need 'RUN_TRIGGER' permission or Space admin role to trigger this run",
+          },
+        ],
+        status: 200,
+      } as unknown as GraphQLResponse;
+      mockSpaceliftService.triggerRun.mockRejectedValueOnce(
+        new ClientError(mockErrorResponse, { query: '' })
+      );
+
+      const response = await request(app).post(`/stacks/${stackId}/trigger`);
+
+      expect(response.status).toEqual(403);
+      expect(response.body).toEqual({
+        error:
+          "unauthorized: you need 'RUN_TRIGGER' permission or Space admin role to trigger this run",
+      });
+    });
+
+    it('should return 500 when GraphQL returns a non-auth error with HTTP 200', async () => {
+      const mockErrorResponse = {
+        data: null,
+        errors: [{ message: 'stack is locked' }],
+        status: 200,
+      } as unknown as GraphQLResponse;
+      mockSpaceliftService.triggerRun.mockRejectedValueOnce(
+        new ClientError(mockErrorResponse, { query: '' })
+      );
+
+      const response = await request(app).post(`/stacks/${stackId}/trigger`);
+
+      expect(response.status).toEqual(500);
+      expect(response.body).toEqual({
+        error: 'stack is locked',
+      });
     });
 
     it('should handle error with status and message from service correctly on trigger', async () => {
