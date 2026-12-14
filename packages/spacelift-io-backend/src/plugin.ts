@@ -46,6 +46,7 @@ export const spaceliftIoPlugin = createBackendPlugin({
         const spaceliftService = createSpaceliftService({ hostUrl, logger });
 
         let getAccessToken: (req: express.Request) => Promise<string>;
+        let onUnauthorized: ((req: express.Request) => Promise<void>) | undefined;
 
         if (tokenEncryptionKey) {
           const knex = await database.getClient();
@@ -64,7 +65,18 @@ export const spaceliftIoPlugin = createBackendPlugin({
             logger,
           });
 
-          httpRouter.use(createOAuthRouter({ httpAuth, oauthService, logger }));
+          const appBaseUrl = config.getOptionalString('app.baseUrl');
+          const appOrigin = appBaseUrl ? new URL(appBaseUrl).origin : undefined;
+
+          httpRouter.use(
+            createOAuthRouter({
+              httpAuth,
+              oauthService,
+              logger,
+              appOrigin,
+              getViewer: spaceliftService.getViewer,
+            })
+          );
           httpRouter.addAuthPolicy({
             path: '/oauth/callback',
             allow: 'unauthenticated',
@@ -73,6 +85,10 @@ export const spaceliftIoPlugin = createBackendPlugin({
           getAccessToken = async req => {
             const credentials = await httpAuth.credentials(req, { allow: ['user'] });
             return oauthService.getAccessToken(credentials.principal.userEntityRef);
+          };
+          onUnauthorized = async req => {
+            const credentials = await httpAuth.credentials(req, { allow: ['user'] });
+            await oauthService.disconnect(credentials.principal.userEntityRef);
           };
         } else if (apiKey && apiSecret) {
           const apiKeyTokenProvider = createApiKeyTokenProvider({
@@ -94,6 +110,7 @@ export const spaceliftIoPlugin = createBackendPlugin({
             logger,
             readOnly,
             getAccessToken,
+            onUnauthorized,
           }),
         );
         httpRouter.addAuthPolicy({

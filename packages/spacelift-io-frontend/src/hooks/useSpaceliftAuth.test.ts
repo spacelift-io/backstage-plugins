@@ -97,6 +97,49 @@ describe('useSpaceliftAuth', () => {
     expect(onConnected).toHaveBeenCalledTimes(1);
   });
 
+  it('should finish immediately when the popup posts spacelift-oauth-connected', async () => {
+    const onConnected = jest.fn();
+    const popup = { closed: false, close: jest.fn() };
+    jest.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+    mockSpaceliftApi.startOAuth.mockResolvedValueOnce({
+      authorizationUrl: 'https://ishdril.app.spacelift.tf/oauth2/authorize',
+    });
+
+    const { result } = renderHook(() => useSpaceliftAuth({ onConnected }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      await result.current.connect();
+    });
+
+    // Unrelated messages are ignored.
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: { type: 'other-message' },
+          source: popup as unknown as Window,
+        })
+      );
+    });
+    expect(result.current.connecting).toBe(true);
+
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: { type: 'spacelift-oauth-connected' },
+          source: popup as unknown as Window,
+        })
+      );
+    });
+
+    expect(result.current.connecting).toBe(false);
+    expect(result.current.connected).toBe(true);
+    expect(popup.close).toHaveBeenCalledTimes(1);
+    expect(onConnected).toHaveBeenCalledTimes(1);
+  });
+
   it('should stop polling when the popup is closed without connecting', async () => {
     const popup = { closed: true, close: jest.fn() };
     jest.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);

@@ -17,9 +17,21 @@ export class SpaceliftApiError extends Error {
 export const isSpaceliftNotConnectedError = (error: unknown): boolean =>
   error instanceof SpaceliftApiError && error.code === SPACELIFT_NOT_CONNECTED_CODE;
 
+export type SpaceliftViewer = {
+  id: string;
+  name: string;
+  email: string;
+  admin: boolean;
+  teams: string[];
+  identityProvider: string;
+  avatarURL: string;
+  validUntil: number;
+};
+
 export type OAuthStatus = {
   enabled: boolean;
   connected: boolean;
+  viewer?: SpaceliftViewer | null;
 };
 
 export interface ISpaceliftApi {
@@ -79,8 +91,8 @@ export class SpaceliftApi implements ISpaceliftApi {
     if (!response.ok) {
       await throwResponseError(response);
     }
-    const { connected } = await response.json();
-    return { enabled: true, connected: Boolean(connected) };
+    const { connected, viewer } = await response.json();
+    return { enabled: true, connected: Boolean(connected), viewer: viewer ?? null };
   }
 
   async startOAuth(): Promise<{ authorizationUrl: string }> {

@@ -152,7 +152,11 @@ describe('SpaceliftApiClient', () => {
         json: async () => ({ connected: true }),
       });
 
-      await expect(client.getOAuthStatus()).resolves.toEqual({ enabled: true, connected: true });
+      await expect(client.getOAuthStatus()).resolves.toEqual({
+        enabled: true,
+        connected: true,
+        viewer: null,
+      });
       expect(fetchApi.fetch).toHaveBeenCalledWith(`${mockHost}/api/spacelift-io/oauth/status`);
     });
 

@@ -78,12 +78,10 @@ describe('StacksPage', () => {
     });
   });
 
-  it('renders header and content', async () => {
+  it('renders stacks table content', async () => {
     await renderInTestEnv(<StacksPage />);
 
-    expect(await screen.findByRole('heading', { name: 'Spacelift' })).toBeInTheDocument();
-    expect(await screen.findByText('Manage your stacks')).toBeInTheDocument();
-    expect(await screen.findByText('List of stacks')).toBeInTheDocument();
+    expect(await screen.findByTestId('mock-spacelift-stacks-table')).toBeInTheDocument();
   });
 
   it('displays stacks error alert when stacksError is present', async () => {
@@ -302,7 +300,17 @@ describe('StacksPage', () => {
     expect(await screen.findByRole('button', { name: /Connecting\.\.\./i })).toBeDisabled();
   });
 
-  it('renders Disconnect button when OAuth is enabled and connected', async () => {
+  it('renders Connect with Spacelift card when triggerRun returns SPACELIFT_NOT_CONNECTED', async () => {
+    mockUseTriggerRun.mockReturnValue({
+      triggerRun: mockTriggerRun,
+      loading: false,
+      error: new SpaceliftApiError(
+        'Connect your Spacelift account to continue',
+        401,
+        SPACELIFT_NOT_CONNECTED_CODE
+      ),
+      clear: mockClearTriggerRunError,
+    });
     mockUseSpaceliftAuth.mockReturnValue({
       oauthEnabled: true,
       connected: true,
@@ -315,8 +323,8 @@ describe('StacksPage', () => {
 
     await renderInTestEnv(<StacksPage />);
 
-    await userEvent.click(await screen.findByRole('button', { name: /Disconnect/i }));
-    expect(mockDisconnect).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('Connect your Spacelift account')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Disconnect/i })).not.toBeInTheDocument();
   });
 
   it('displays auth error alert when authError is present', async () => {

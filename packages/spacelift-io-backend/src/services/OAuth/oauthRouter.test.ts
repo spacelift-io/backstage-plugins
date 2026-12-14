@@ -49,8 +49,38 @@ describe('createOAuthRouter', () => {
       const response = await request(app).get('/oauth/status');
 
       expect(response.status).toEqual(200);
-      expect(response.body).toEqual({ connected: true });
+      expect(response.body).toEqual({ connected: true, viewer: null });
       expect(mockOAuthService.isConnected).toHaveBeenCalledWith(userEntityRef);
+    });
+
+    it('should return viewer details when connected and getViewer is provided', async () => {
+      const viewer = {
+        id: 'alice',
+        name: 'Alice Example',
+        email: 'alice@example.com',
+        admin: false,
+        teams: ['platform'],
+        identityProvider: 'GitHub',
+        avatarURL: 'https://example.com/alice.png',
+        validUntil: 1800000000,
+      };
+      const mockGetViewer = jest.fn().mockResolvedValueOnce(viewer);
+      const appWithViewer = express().use(
+        createOAuthRouter({
+          httpAuth: mockHttpAuth,
+          oauthService: mockOAuthService,
+          logger: mockLogger,
+          getViewer: mockGetViewer,
+        })
+      );
+      mockOAuthService.isConnected.mockResolvedValueOnce(true);
+      mockOAuthService.getAccessToken.mockResolvedValueOnce('access-1');
+
+      const response = await request(appWithViewer).get('/oauth/status');
+
+      expect(response.status).toEqual(200);
+      expect(response.body).toEqual({ connected: true, viewer });
+      expect(mockGetViewer).toHaveBeenCalledWith('access-1');
     });
 
     it('should return 401 when the caller is not authenticated', async () => {
@@ -109,19 +139,40 @@ describe('createOAuthRouter', () => {
   });
 
   describe('GET /oauth/callback', () => {
-    it('should complete the authorization and show a success page', async () => {
+    it('should complete the authorization, auto-close, and notify the opener', async () => {
+      const appWithOrigin = express().use(
+        createOAuthRouter({
+          httpAuth: mockHttpAuth,
+          oauthService: mockOAuthService,
+          logger: mockLogger,
+          appOrigin: 'http://localhost:3000',
+        })
+      );
       mockOAuthService.completeAuthorization.mockResolvedValueOnce(undefined);
 
-      const response = await request(app).get('/oauth/callback?code=code-1&state=state-1');
+      const response = await request(appWithOrigin).get('/oauth/callback?code=code-1&state=state-1');
 
       expect(response.status).toEqual(200);
       expect(response.type).toEqual('text/html');
       expect(response.text).toContain('Your Spacelift account is connected');
+      expect(response.text).toContain('window.close()');
+      expect(response.text).toContain('spacelift-oauth-connected');
+      expect(response.text).toContain('http://localhost:3000');
       expect(mockOAuthService.completeAuthorization).toHaveBeenCalledWith({
         code: 'code-1',
         state: 'state-1',
         error: undefined,
       });
+    });
+
+    it('should auto-close without postMessage when appOrigin is not configured', async () => {
+      mockOAuthService.completeAuthorization.mockResolvedValueOnce(undefined);
+
+      const response = await request(app).get('/oauth/callback?code=code-1&state=state-1');
+
+      expect(response.status).toEqual(200);
+      expect(response.text).toContain('window.close()');
+      expect(response.text).not.toContain('postMessage');
     });
 
     it('should show a fixed error page and never echo the query values', async () => {

@@ -1,5 +1,9 @@
-import { MarkdownContent, Table, TableColumn } from '@backstage/core-components';
-import { configApiRef, useApi } from '@backstage/core-plugin-api';
+import {
+  MarkdownContent,
+  Table,
+  TableColumn,
+} from "@backstage/core-components";
+import { configApiRef, useApi } from "@backstage/core-plugin-api";
 import {
   Box,
   Chip,
@@ -10,19 +14,25 @@ import {
   makeStyles,
   Tooltip,
   Typography,
-} from '@material-ui/core';
-import CloseIcon from '@material-ui/icons/Close';
-import RepeatIcon from '@material-ui/icons/RepeatRounded';
+} from "@material-ui/core";
+import CloseIcon from "@material-ui/icons/Close";
+import RepeatIcon from "@material-ui/icons/RepeatRounded";
 
-import { useState } from 'react';
+import { useState } from "react";
 import {
   ALLOW_RETRY_STATES,
   DESCRIPTION_DRAWER_WIDTH,
   DESCRIPTION_TRUNCATE_LENGTH,
-} from '../../constants';
-import { Stack, StackState } from '../../types';
+} from "../../constants";
+import { Stack, StackState } from "../../types";
 
-const useStyles = makeStyles(theme => ({
+const useStyles = makeStyles((theme) => ({
+  compactTable: {
+    "& .MuiTableCell-sizeSmall": {
+      paddingTop: theme.spacing(0.5),
+      paddingBottom: theme.spacing(0.5),
+    },
+  },
   neutral: {
     backgroundColor: theme.palette.grey[500],
   },
@@ -41,7 +51,10 @@ const useStyles = makeStyles(theme => ({
 }));
 
 // Helper function to render stack state with appropriate styling
-const renderState = (classes: ReturnType<typeof useStyles>, state: StackState) => {
+const renderState = (
+  classes: ReturnType<typeof useStyles>,
+  state: StackState,
+) => {
   const stateToClass: Record<StackState, string> = {
     APPLYING: classes.info,
     CONFIRMED: classes.warning,
@@ -67,7 +80,7 @@ const renderState = (classes: ReturnType<typeof useStyles>, state: StackState) =
 
 const renderDescription = (
   description: string | null | undefined,
-  onExpand: (description: string | null) => void
+  onExpand: (description: string | null) => void,
 ) => {
   if (!description) return <span>-</span>;
   return description.length > DESCRIPTION_TRUNCATE_LENGTH ? (
@@ -93,13 +106,13 @@ export const SpaceliftStacksTable = ({
   const [description, setDescription] = useState<string | null>(null);
   const classes = useStyles();
   const config = useApi(configApiRef);
-  const hostUrl = config.getString('spacelift.hostUrl');
-  const readOnly = config.getOptionalBoolean('spacelift.readOnly') ?? false;
+  const hostUrl = config.getString("spacelift.hostUrl");
+  const readOnly = config.getOptionalBoolean("spacelift.readOnly") ?? false;
 
   const columns: TableColumn<Stack>[] = [
     {
-      title: 'Name',
-      field: 'name',
+      title: "Name",
+      field: "name",
       highlight: true,
       render: (row: Stack) => (
         <Link href={`https://${hostUrl}/stack/${row.id}`} target="_blank">
@@ -108,49 +121,58 @@ export const SpaceliftStacksTable = ({
       ),
     },
     {
-      title: 'Description',
-      field: 'description',
-      render: (row: Stack) => renderDescription(row.description, setDescription),
+      title: "Description",
+      field: "description",
+      render: (row: Stack) =>
+        renderDescription(row.description, setDescription),
     },
     {
-      title: 'Labels',
-      field: 'labels',
+      title: "Labels",
+      field: "labels",
       render: (row: Stack) => {
         if (!row.labels.length) return <span>-</span>;
         return (
           <Box display="flex" flexWrap="wrap">
-            {row.labels.map(label => (
-              <Chip key={label} label={label} style={{ margin: '0.25rem' }} size="small" />
+            {row.labels.map((label) => (
+              <Chip
+                key={label}
+                label={label}
+                style={{ margin: "0.25rem" }}
+                size="small"
+              />
             ))}
           </Box>
         );
       },
     },
     {
-      title: 'Current State',
+      title: "Current State",
       render: (row: Stack) => renderState(classes, row.state),
     },
     {
-      title: 'Branch',
-      field: 'branch',
+      title: "Branch",
+      field: "branch",
     },
     {
-      title: 'Space',
+      title: "Space",
       render: (row: Stack) => (
-        <Link href={`https://${hostUrl}/spaces/${row.spaceDetails.name}`} target="_blank">
+        <Link
+          href={`https://${hostUrl}/spaces/${row.spaceDetails.name}`}
+          target="_blank"
+        >
           {row.spaceDetails.name}
         </Link>
       ),
     },
     {
-      width: '30px',
+      width: "30px",
       render: (row: Stack) => {
         if (readOnly) return null;
         const showAction = ALLOW_RETRY_STATES.includes(row.state);
         if (!showAction) return null;
         return (
           <Tooltip title="Trigger run">
-            <IconButton onClick={() => triggerRun?.(row.id)}>
+            <IconButton size="small" onClick={() => triggerRun?.(row.id)}>
               <RepeatIcon />
             </IconButton>
           </Tooltip>
@@ -161,27 +183,40 @@ export const SpaceliftStacksTable = ({
 
   return (
     <>
-      <Table
-        title="Spacelift Stacks"
-        options={{
-          search: true,
-          paging: true,
-          pageSize: 20,
-          padding: 'dense',
-        }}
-        columns={columns}
-        data={stacks}
-        isLoading={loading}
-        emptyContent="No stacks found"
-      />
-      <Drawer anchor="right" open={!!description} onClose={() => setDescription(null)}>
+      <Box className={classes.compactTable}>
+        <Table
+          title="Spacelift Stacks"
+          options={{
+            search: true,
+            paging: true,
+            pageSize: 20,
+            padding: "dense",
+            columnResizable: true,
+            maxBodyHeight: "calc(100vh - 253px)",
+            headerStyle: {
+              position: "sticky",
+              top: 0,
+              zIndex: 1,
+            },
+          }}
+          columns={columns}
+          data={stacks}
+          isLoading={loading}
+          emptyContent="No stacks found"
+        />
+      </Box>
+      <Drawer
+        anchor="right"
+        open={!!description}
+        onClose={() => setDescription(null)}
+      >
         <Box display="flex" justifyContent="space-between" alignItems="center">
           <DialogTitle
             id="dialog-title"
             style={{
-              padding: '0 1rem',
-              display: 'flex',
-              justifyContent: 'space-between',
+              padding: "0 1rem",
+              display: "flex",
+              justifyContent: "space-between",
             }}
           >
             Stack description
@@ -190,8 +225,12 @@ export const SpaceliftStacksTable = ({
             <CloseIcon />
           </IconButton>
         </Box>
-        <Box width={DESCRIPTION_DRAWER_WIDTH} padding={2} style={{ paddingTop: 0 }}>
-          <MarkdownContent content={description ?? ''} />
+        <Box
+          width={DESCRIPTION_DRAWER_WIDTH}
+          padding={2}
+          style={{ paddingTop: 0 }}
+        >
+          <MarkdownContent content={description ?? ""} />
         </Box>
       </Drawer>
     </>

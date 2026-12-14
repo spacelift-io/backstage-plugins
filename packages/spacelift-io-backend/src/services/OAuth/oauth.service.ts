@@ -80,6 +80,7 @@ export function createSpaceliftOAuthService({
 }: SpaceliftOAuthServiceCtx): SpaceliftOAuthService {
   const baseUrl = `https://${hostUrl}`;
   const refreshesInFlight = new Map<string, Promise<string>>();
+  let registrationInFlight: Promise<string> | null = null;
 
   // Every failed upstream call surfaces as 502: the problem is between the plugin and Spacelift.
   const callSpacelift = async (path: string, init: RequestInit): Promise<unknown> => {
@@ -131,32 +132,49 @@ export function createSpaceliftOAuthService({
 
   // Registers Backstage once per Spacelift host and reuses the client. Spacelift
   // clients do not expire, so re-registering on every start would pile them up.
+  // Concurrent first-time connects share one in-flight registration.
   const getOrRegisterClientId = async (): Promise<string> => {
     const existing = await store.getClient(hostUrl);
     if (existing && existing.redirectUri === callbackUrl) {
       return existing.clientId;
     }
 
-    logger.info(`Registering Backstage as an OAuth client on ${hostUrl}`);
-    const body = await callSpacelift('/oauth2/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        client_name: CLIENT_NAME,
-        redirect_uris: [callbackUrl],
-        grant_types: ['authorization_code', 'refresh_token'],
-        response_types: ['code'],
-        // Public client: no secret to store. PKCE protects the code exchange instead.
-        token_endpoint_auth_method: 'none',
-        scope: OAUTH_SCOPE,
-      }),
+    if (registrationInFlight) {
+      return registrationInFlight;
+    }
+
+    const registrationPromise = (async () => {
+      const latest = await store.getClient(hostUrl);
+      if (latest && latest.redirectUri === callbackUrl) {
+        return latest.clientId;
+      }
+
+      logger.info(`Registering Backstage as an OAuth client on ${hostUrl}`);
+      const body = await callSpacelift('/oauth2/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          client_name: CLIENT_NAME,
+          redirect_uris: [callbackUrl],
+          grant_types: ['authorization_code', 'refresh_token'],
+          response_types: ['code'],
+          // Public client: no secret to store. PKCE protects the code exchange instead.
+          token_endpoint_auth_method: 'none',
+          scope: OAUTH_SCOPE,
+        }),
+      });
+      const registration = parseResponse(registrationResponseSchema, body);
+      await store.saveClient(hostUrl, {
+        clientId: registration.client_id,
+        redirectUri: callbackUrl,
+      });
+      return registration.client_id;
+    })().finally(() => {
+      registrationInFlight = null;
     });
-    const registration = parseResponse(registrationResponseSchema, body);
-    await store.saveClient(hostUrl, {
-      clientId: registration.client_id,
-      redirectUri: callbackUrl,
-    });
-    return registration.client_id;
+
+    registrationInFlight = registrationPromise;
+    return registrationPromise;
   };
 
   const createAuthorizationUrl = async (userEntityRef: string): Promise<string> => {
@@ -170,7 +188,7 @@ export function createSpaceliftOAuthService({
       state,
       userEntityRef,
       clientId,
-      codeVerifier,
+      codeVerifier: cipher.encrypt(codeVerifier),
       expiresAt: new Date(now.getTime() + AUTHORIZATION_STATE_TTL_MS),
     });
 
@@ -218,12 +236,23 @@ export function createSpaceliftOAuthService({
       );
     }
 
+    let codeVerifier: string;
+    try {
+      codeVerifier = cipher.decrypt(pending.codeVerifier);
+    } catch {
+      throw new SpaceliftOAuthError(
+        'OAuth state could not be verified. Start the connection again from Backstage.',
+        400,
+        'invalid_state'
+      );
+    }
+
     const tokens = await requestTokens({
       grant_type: 'authorization_code',
       code,
       redirect_uri: callbackUrl,
       client_id: pending.clientId,
-      code_verifier: pending.codeVerifier,
+      code_verifier: codeVerifier,
     });
     if (!tokens.refresh_token) {
       throw new SpaceliftOAuthError(
@@ -320,7 +349,35 @@ export function createSpaceliftOAuthService({
     },
     isConnected: async userEntityRef => (await store.getUserTokens(userEntityRef)) !== undefined,
     disconnect: async userEntityRef => {
+      const tokens = await store.getUserTokens(userEntityRef);
       await store.deleteUserTokens(userEntityRef);
+
+      if (tokens && isAccessTokenFresh(tokens)) {
+        const hasWriteScope = !tokens.scope || tokens.scope.split(/\s+/).includes('graphql:write');
+        if (hasWriteScope) {
+          try {
+            const accessToken = cipher.decrypt(tokens.accessToken);
+            const response = await fetchImpl(`${baseUrl}/graphql`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${accessToken}`,
+              },
+              body: JSON.stringify({ query: 'mutation Logout { logout { id } }' }),
+            });
+            if (!response.ok) {
+              logger.warn(
+                `Failed to revoke Spacelift OAuth session for ${userEntityRef}: HTTP ${response.status}`
+              );
+            }
+          } catch (error) {
+            logger.warn(
+              `Failed to revoke Spacelift OAuth session for ${userEntityRef}: ${(error as Error).message}`
+            );
+          }
+        }
+      }
+
       logger.info(`Disconnected Spacelift account for ${userEntityRef}`);
     },
   };

@@ -3,7 +3,7 @@ import {
   validateStacks,
   validateTriggerRunResult,
 } from "../../helpers/validations";
-import { SpaceliftService, SpaceliftServiceCtx } from "./types";
+import { SpaceliftService, SpaceliftServiceCtx, SpaceliftViewer } from "./types";
 
 export function createSpaceliftService({
   hostUrl,
@@ -67,6 +67,31 @@ export function createSpaceliftService({
         `Run triggered and validated successfully for stack ${stackId} 🎉`,
       );
       return validationResult;
+    },
+    getViewer: async (accessToken) => {
+      const viewerQuery = gql`
+        query GetViewer {
+          viewer {
+            id
+            name
+            email
+            admin
+            teams
+            identityProvider
+            avatarURL
+            validUntil
+          }
+        }
+      `;
+
+      const rawResponse = await request<{ viewer: SpaceliftViewer | null }>(
+        apiUrl,
+        viewerQuery,
+        {},
+        { Authorization: `Bearer ${accessToken}` },
+      );
+
+      return rawResponse.viewer ?? null;
     },
   };
 }

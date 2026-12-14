@@ -94,6 +94,15 @@ describe('createSpaceliftOAuthService', () => {
       expect(params.get('code_challenge')).toMatch(/^[A-Za-z0-9\-_]{43}$/);
     });
 
+    it('should store code_verifier encrypted in oauth_states', async () => {
+      const params = await startConnection();
+      const state = params.get('state') as string;
+      const stored = await store.consumeAuthorizationState(state, new Date());
+
+      expect(stored?.codeVerifier).toMatch(/^[^.]+\.[^.]+\.[^.]+$/);
+      expect(cipher.decrypt(stored!.codeVerifier)).toMatch(/^[A-Za-z0-9\-_]{43}$/);
+    });
+
     it('should reuse the registered client for later connections', async () => {
       await startConnection();
       fetchImpl.mockClear();
@@ -104,6 +113,29 @@ describe('createSpaceliftOAuthService', () => {
 
       expect(fetchImpl).not.toHaveBeenCalled();
       expect(params.get('client_id')).toEqual('client-1');
+    });
+
+    it('should deduplicate concurrent first-time client registrations', async () => {
+      let resolveRegister!: (value: Response) => void;
+      fetchImpl.mockImplementationOnce(
+        () =>
+          new Promise<Response>(resolve => {
+            resolveRegister = resolve;
+          })
+      );
+
+      const first = service.createAuthorizationUrl('user:default/alice');
+      const second = service.createAuthorizationUrl('user:default/bob');
+
+      // Let both calls pass the initial store lookup before resolving registration.
+      await new Promise(resolve => setImmediate(resolve));
+      resolveRegister(jsonResponse(201, { client_id: 'shared-client' }));
+
+      const [firstUrl, secondUrl] = await Promise.all([first, second]);
+
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(new URL(firstUrl).searchParams.get('client_id')).toEqual('shared-client');
+      expect(new URL(secondUrl).searchParams.get('client_id')).toEqual('shared-client');
     });
 
     it('should register again when the callback URL changed', async () => {
@@ -164,6 +196,25 @@ describe('createSpaceliftOAuthService', () => {
   });
 
   describe('completeAuthorization', () => {
+    it('should reject a callback when the stored code_verifier cannot be decrypted', async () => {
+      const params = await startConnection();
+      const rotatedService = createSpaceliftOAuthService({
+        hostUrl,
+        callbackUrl,
+        store,
+        cipher: createTokenCipher('a-different-encryption-key'),
+        logger,
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+
+      await expect(
+        rotatedService.completeAuthorization({
+          state: params.get('state') as string,
+          code: 'code-1',
+        })
+      ).rejects.toMatchObject({ status: 400, code: 'invalid_state' });
+    });
+
     it('should exchange the code with PKCE and store the user tokens encrypted', async () => {
       const params = await startConnection();
       fetchImpl.mockResolvedValueOnce(jsonResponse(200, tokenBody()));
@@ -401,10 +452,12 @@ describe('createSpaceliftOAuthService', () => {
   });
 
   describe('isConnected and disconnect', () => {
-    it('should report the connection status and remove the tokens on disconnect', async () => {
+    it('should report the connection status, revoke via logout mutation, and remove tokens on disconnect', async () => {
       await expect(service.isConnected(userEntityRef)).resolves.toBe(false);
 
       await connect();
+      fetchImpl.mockClear();
+      fetchImpl.mockResolvedValueOnce(jsonResponse(200, { data: { logout: { id: 'sess-1' } } }));
       await expect(service.isConnected(userEntityRef)).resolves.toBe(true);
 
       await service.disconnect(userEntityRef);
@@ -412,6 +465,44 @@ describe('createSpaceliftOAuthService', () => {
       await expect(service.getAccessToken(userEntityRef)).rejects.toThrow(
         SpaceliftNotConnectedError
       );
+      expect(fetchImpl).toHaveBeenCalledWith(`https://${hostUrl}/graphql`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer access-1',
+        },
+        body: JSON.stringify({ query: 'mutation Logout { logout { id } }' }),
+      });
+    });
+
+    it('should skip remote logout when token only has graphql:read scope', async () => {
+      await connect({ scope: 'graphql:read' });
+      fetchImpl.mockClear();
+
+      await service.disconnect(userEntityRef);
+
+      expect(fetchImpl).not.toHaveBeenCalled();
+      await expect(service.isConnected(userEntityRef)).resolves.toBe(false);
+    });
+
+    it('should still disconnect locally when remote logout returns an HTTP error', async () => {
+      await connect();
+      fetchImpl.mockClear();
+      fetchImpl.mockResolvedValueOnce(jsonResponse(500, {}));
+
+      await service.disconnect(userEntityRef);
+      await expect(service.isConnected(userEntityRef)).resolves.toBe(false);
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('HTTP 500'));
+    });
+
+    it('should still disconnect locally when remote logout throws a network error', async () => {
+      await connect();
+      fetchImpl.mockClear();
+      fetchImpl.mockRejectedValueOnce(new Error('network down'));
+
+      await service.disconnect(userEntityRef);
+      await expect(service.isConnected(userEntityRef)).resolves.toBe(false);
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('network down'));
     });
   });
 });

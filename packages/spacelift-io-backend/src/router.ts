@@ -2,6 +2,7 @@ import { LoggerService } from '@backstage/backend-plugin-api';
 import express from 'express';
 import Router from 'express-promise-router';
 import { ClientError } from 'graphql-request';
+import { SpaceliftNotConnectedError } from './helpers/errors';
 import { SpaceliftService } from './services/Spacelift/types';
 
 function graphqlErrorStatus(error: ClientError, message: string): number {
@@ -18,10 +19,27 @@ function graphqlErrorStatus(error: ClientError, message: string): number {
 }
 
 // Helper to map service errors to HTTP responses
-function handleError(res: express.Response, logger: LoggerService, error: any, context: string) {
+async function handleError(
+  req: express.Request,
+  res: express.Response,
+  logger: LoggerService,
+  error: any,
+  context: string,
+  onUnauthorized?: (req: express.Request) => Promise<void>
+) {
   logger.error(`${context}:`, error as Error);
 
   if (error instanceof ClientError) {
+    if (error.response.status === 401 && onUnauthorized) {
+      await onUnauthorized(req);
+      const notConnected = new SpaceliftNotConnectedError();
+      res.status(notConnected.status).json({
+        error: notConnected.message,
+        code: notConnected.code,
+      });
+      return;
+    }
+
     const gqlError = error.response.errors?.[0];
     const message = gqlError?.message || 'GraphQL request failed';
     const statusCode = graphqlErrorStatus(error, message);
@@ -46,11 +64,13 @@ export async function createRouter({
   logger,
   readOnly,
   getAccessToken,
+  onUnauthorized,
 }: {
   spaceliftService: SpaceliftService;
   logger: LoggerService;
   readOnly: boolean;
   getAccessToken: (req: express.Request) => Promise<string>;
+  onUnauthorized?: (req: express.Request) => Promise<void>;
 }): Promise<express.Router> {
   const router = Router();
   router.use(express.json());
@@ -66,7 +86,7 @@ export async function createRouter({
       const stacks = await spaceliftService.getStacks(accessToken);
       res.json(stacks);
     } catch (error) {
-      handleError(res, logger, error, 'Error fetching stacks');
+      await handleError(req, res, logger, error, 'Error fetching stacks', onUnauthorized);
     }
   });
 
@@ -84,7 +104,14 @@ export async function createRouter({
       const runTrigger = await spaceliftService.triggerRun(accessToken, stackId);
       res.json(runTrigger);
     } catch (error) {
-      handleError(res, logger, error, `Error triggering run for stack ${stackId}`);
+      await handleError(
+        req,
+        res,
+        logger,
+        error,
+        `Error triggering run for stack ${stackId}`,
+        onUnauthorized
+      );
     }
   });
 

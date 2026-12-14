@@ -8,10 +8,10 @@ import {
   createFrontendPlugin,
   createRouteRef,
   PageBlueprint,
+  SubPageBlueprint,
 } from "@backstage/frontend-plugin-api";
-import CloudQueueIcon from "@material-ui/icons/CloudQueue";
-
 import { SpaceliftApi, spaceliftApiRef } from "./api/SpaceliftApiClient";
+import { SpaceliftIcon } from "./components/SpaceliftIcon";
 
 const rootRouteRef = createRouteRef();
 
@@ -45,9 +45,27 @@ const spaceliftPageExtension = PageBlueprint.make({
   params: {
     path: "/spacelift",
     title: "Spacelift",
-    icon: <CloudQueueIcon fontSize="inherit" />,
+    icon: <SpaceliftIcon />,
     routeRef: rootRouteRef,
     loader: () => import("./components/Stacks").then((m) => <m.StacksPage />),
+  },
+});
+
+/**
+ * Settings sub-page extension for managing the user's Spacelift connection.
+ *
+ * @alpha
+ */
+const spaceliftSettingsExtension = SubPageBlueprint.make({
+  name: "settings",
+  attachTo: { id: "page:user-settings", input: "pages" },
+  params: {
+    path: "spacelift",
+    title: "Spacelift",
+    loader: () =>
+      import("./components/SpaceliftSettings").then((m) => (
+        <m.SpaceliftSettings />
+      )),
   },
 });
 
@@ -58,7 +76,11 @@ const spaceliftPageExtension = PageBlueprint.make({
  */
 export default createFrontendPlugin({
   pluginId: "spacelift",
-  extensions: [spaceliftApiExtension, spaceliftPageExtension],
+  extensions: [
+    spaceliftApiExtension,
+    spaceliftPageExtension,
+    spaceliftSettingsExtension,
+  ],
   routes: {
     root: rootRouteRef,
   },

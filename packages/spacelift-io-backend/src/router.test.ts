@@ -12,6 +12,7 @@ import { SpaceliftService } from './services/Spacelift/types';
 const mockSpaceliftService = {
   getStacks: jest.fn(),
   triggerRun: jest.fn(),
+  getViewer: jest.fn(),
 } as jest.Mocked<SpaceliftService>;
 
 const mockLogger = mockServices.logger.mock() as jest.Mocked<LoggerService>; // Added type assertion
@@ -77,6 +78,36 @@ describe('createRouter', () => {
         code: 'SPACELIFT_NOT_CONNECTED',
       });
       expect(mockSpaceliftService.getStacks).not.toHaveBeenCalled();
+    });
+
+    it('should disconnect and return SPACELIFT_NOT_CONNECTED when Spacelift returns HTTP 401', async () => {
+      const mockOnUnauthorized = jest.fn().mockResolvedValue(undefined);
+      const oauthRouter = await createRouter({
+        logger: mockLogger,
+        spaceliftService: mockSpaceliftService,
+        getAccessToken: mockGetAccessToken,
+        onUnauthorized: mockOnUnauthorized,
+        readOnly: false,
+      });
+      const oauthApp = express().use(oauthRouter);
+
+      const mockErrorResponse = {
+        errors: [{ message: 'Invalid token' }],
+        status: 401,
+        data: null,
+      } as unknown as GraphQLResponse;
+      mockSpaceliftService.getStacks.mockRejectedValueOnce(
+        new ClientError(mockErrorResponse, { query: '' })
+      );
+
+      const response = await request(oauthApp).get('/stacks');
+
+      expect(mockOnUnauthorized).toHaveBeenCalledTimes(1);
+      expect(response.status).toEqual(401);
+      expect(response.body).toEqual({
+        error: 'Connect your Spacelift account to continue',
+        code: 'SPACELIFT_NOT_CONNECTED',
+      });
     });
 
     it('should return 500 if service throws an error', async () => {
@@ -237,6 +268,36 @@ describe('createRouter', () => {
         `Error triggering run for stack ${stackId}:`,
         customError
       );
+    });
+
+    it('should disconnect and return SPACELIFT_NOT_CONNECTED on trigger when Spacelift returns HTTP 401', async () => {
+      const mockOnUnauthorized = jest.fn().mockResolvedValue(undefined);
+      const oauthRouter = await createRouter({
+        logger: mockLogger,
+        spaceliftService: mockSpaceliftService,
+        getAccessToken: mockGetAccessToken,
+        onUnauthorized: mockOnUnauthorized,
+        readOnly: false,
+      });
+      const oauthApp = express().use(oauthRouter);
+
+      const mockErrorResponse = {
+        errors: [{ message: 'Invalid token' }],
+        status: 401,
+        data: null,
+      } as unknown as GraphQLResponse;
+      mockSpaceliftService.triggerRun.mockRejectedValueOnce(
+        new ClientError(mockErrorResponse, { query: '' })
+      );
+
+      const response = await request(oauthApp).post(`/stacks/${stackId}/trigger`);
+
+      expect(mockOnUnauthorized).toHaveBeenCalledTimes(1);
+      expect(response.status).toEqual(401);
+      expect(response.body).toEqual({
+        error: 'Connect your Spacelift account to continue',
+        code: 'SPACELIFT_NOT_CONNECTED',
+      });
     });
 
     it('should return 403 when readOnly is enabled and trigger endpoint is called', async () => {
