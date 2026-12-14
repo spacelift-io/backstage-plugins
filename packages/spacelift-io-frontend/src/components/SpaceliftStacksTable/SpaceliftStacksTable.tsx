@@ -16,6 +16,7 @@ import {
   Typography,
 } from "@material-ui/core";
 import CloseIcon from "@material-ui/icons/Close";
+import LayersOutlinedIcon from "@material-ui/icons/LayersOutlined";
 import RepeatIcon from "@material-ui/icons/RepeatRounded";
 
 import { useState } from "react";
@@ -32,6 +33,20 @@ const useStyles = makeStyles((theme) => ({
       paddingTop: theme.spacing(0.5),
       paddingBottom: theme.spacing(0.5),
     },
+  },
+  emptyState: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    textAlign: "center",
+    padding: theme.spacing(6, 2),
+    gap: theme.spacing(1),
+  },
+  emptyStateIcon: {
+    fontSize: 40,
+    color: theme.palette.text.secondary,
+    opacity: 0.6,
   },
   neutral: {
     backgroundColor: theme.palette.grey[500],
@@ -181,6 +196,16 @@ export const SpaceliftStacksTable = ({
     },
   ];
 
+  const emptyState = (
+    <Box className={classes.emptyState}>
+      <LayersOutlinedIcon className={classes.emptyStateIcon} />
+      <Typography variant="subtitle1">No stacks found</Typography>
+      <Typography variant="body2" color="textSecondary">
+        There are no Spacelift stacks to display right now.
+      </Typography>
+    </Box>
+  );
+
   return (
     <>
       <Box className={classes.compactTable}>
@@ -202,7 +227,12 @@ export const SpaceliftStacksTable = ({
           columns={columns}
           data={stacks}
           isLoading={loading}
-          emptyContent="No stacks found"
+          emptyContent={emptyState}
+          localization={{
+            body: {
+              emptyDataSourceMessage: emptyState,
+            },
+          }}
         />
       </Box>
       <Drawer
