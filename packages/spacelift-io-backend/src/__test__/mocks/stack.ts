@@ -7,6 +7,7 @@ export const mockStack: Stack = {
   labels: ['label1', 'label2'],
   state: 'FINISHED',
   branch: 'main',
+  canWrite: true,
   spaceDetails: {
     id: 'space-id',
     name: 'space-name',

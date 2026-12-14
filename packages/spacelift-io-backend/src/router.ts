@@ -23,7 +23,7 @@ async function handleError(
   req: express.Request,
   res: express.Response,
   logger: LoggerService,
-  error: any,
+  error: unknown,
   context: string,
   onUnauthorized?: (req: express.Request) => Promise<void>
 ) {
@@ -49,10 +49,14 @@ async function handleError(
   }
 
   // Other errors (e.g., network issues, unexpected errors in service)
-  if (error.status && typeof error.status === 'number') {
-    res.status(error.status).json({
-      error: error.message || 'An internal error occurred',
-      ...(error.code ? { code: error.code } : {}),
+  const errorLike = error as { status?: unknown; message?: unknown; code?: unknown } | null;
+  if (typeof errorLike?.status === 'number') {
+    res.status(errorLike.status).json({
+      error:
+        typeof errorLike.message === 'string' && errorLike.message
+          ? errorLike.message
+          : 'An internal error occurred',
+      ...(typeof errorLike.code === 'string' ? { code: errorLike.code } : {}),
     });
   } else {
     res.status(500).json({ error: 'An unexpected internal error occurred' });

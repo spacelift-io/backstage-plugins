@@ -1,12 +1,12 @@
-import { useApi } from '@backstage/core-plugin-api';
+import { useApi } from '@backstage/frontend-plugin-api';
 import { renderHook, waitFor } from '@testing-library/react';
 import { act } from 'react';
 import { TriggerRunResponse } from '../types';
 import { useTriggerRun } from './useTriggerRun';
 
 // Mock dependencies
-jest.mock('@backstage/core-plugin-api', () => ({
-  ...jest.requireActual('@backstage/core-plugin-api'),
+jest.mock('@backstage/frontend-plugin-api', () => ({
+  ...jest.requireActual('@backstage/frontend-plugin-api'),
   useApi: jest.fn(),
 }));
 

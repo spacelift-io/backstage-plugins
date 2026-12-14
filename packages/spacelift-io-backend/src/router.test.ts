@@ -13,6 +13,7 @@ const mockSpaceliftService = {
   getStacks: jest.fn(),
   triggerRun: jest.fn(),
   getViewer: jest.fn(),
+  logout: jest.fn(),
 } as jest.Mocked<SpaceliftService>;
 
 const mockLogger = mockServices.logger.mock() as jest.Mocked<LoggerService>; // Added type assertion

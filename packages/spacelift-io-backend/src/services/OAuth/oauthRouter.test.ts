@@ -2,7 +2,7 @@ import { HttpAuthService, LoggerService } from '@backstage/backend-plugin-api';
 import { mockServices } from '@backstage/backend-test-utils';
 import express from 'express';
 import request from 'supertest';
-import { SpaceliftOAuthError } from '../../helpers/errors';
+import { SpaceliftNotConnectedError, SpaceliftOAuthError } from '../../helpers/errors';
 import { createOAuthRouter } from './oauthRouter';
 import { SpaceliftOAuthService } from './oauth.service';
 
@@ -73,14 +73,52 @@ describe('createOAuthRouter', () => {
           getViewer: mockGetViewer,
         })
       );
-      mockOAuthService.isConnected.mockResolvedValueOnce(true);
       mockOAuthService.getAccessToken.mockResolvedValueOnce('access-1');
 
       const response = await request(appWithViewer).get('/oauth/status');
 
       expect(response.status).toEqual(200);
       expect(response.body).toEqual({ connected: true, viewer });
+      expect(mockOAuthService.isConnected).not.toHaveBeenCalled();
       expect(mockGetViewer).toHaveBeenCalledWith('access-1');
+    });
+
+    it('should report disconnected when getAccessToken throws SpaceliftNotConnectedError', async () => {
+      const mockGetViewer = jest.fn();
+      const appWithViewer = express().use(
+        createOAuthRouter({
+          httpAuth: mockHttpAuth,
+          oauthService: mockOAuthService,
+          logger: mockLogger,
+          getViewer: mockGetViewer,
+        })
+      );
+      mockOAuthService.getAccessToken.mockRejectedValueOnce(new SpaceliftNotConnectedError());
+
+      const response = await request(appWithViewer).get('/oauth/status');
+
+      expect(response.status).toEqual(200);
+      expect(response.body).toEqual({ connected: false, viewer: null });
+      expect(mockGetViewer).not.toHaveBeenCalled();
+    });
+
+    it('should report connected with null viewer when getViewer fails', async () => {
+      const mockGetViewer = jest.fn().mockRejectedValueOnce(new Error('viewer query failed'));
+      const appWithViewer = express().use(
+        createOAuthRouter({
+          httpAuth: mockHttpAuth,
+          oauthService: mockOAuthService,
+          logger: mockLogger,
+          getViewer: mockGetViewer,
+        })
+      );
+      mockOAuthService.getAccessToken.mockResolvedValueOnce('access-1');
+
+      const response = await request(appWithViewer).get('/oauth/status');
+
+      expect(response.status).toEqual(200);
+      expect(response.body).toEqual({ connected: true, viewer: null });
+      expect(mockLogger.warn).toHaveBeenCalledWith(expect.stringContaining('viewer query failed'));
     });
 
     it('should return 401 when the caller is not authenticated', async () => {

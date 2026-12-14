@@ -3,10 +3,11 @@ import {
   Table,
   TableColumn,
 } from "@backstage/core-components";
-import { configApiRef, useApi } from "@backstage/core-plugin-api";
+import { coreApis, useApi } from '@backstage/frontend-plugin-api';
 import {
   Box,
   Chip,
+  CircularProgress,
   DialogTitle,
   Drawer,
   IconButton,
@@ -19,7 +20,7 @@ import CloseIcon from "@material-ui/icons/Close";
 import LayersOutlinedIcon from "@material-ui/icons/LayersOutlined";
 import RepeatIcon from "@material-ui/icons/RepeatRounded";
 
-import { useState } from "react";
+import { useMemo, useState } from 'react';
 import {
   ALLOW_RETRY_STATES,
   DESCRIPTION_DRAWER_WIDTH,
@@ -83,6 +84,7 @@ const renderState = (
     PREPARING_APPLY: classes.info,
     PREPARING_REPLAN: classes.info,
     PREPARING: classes.info,
+    QUEUED: classes.info,
     READY: classes.info,
     REPLAN_REQUESTED: classes.neutral,
     STOPPED: classes.danger,
@@ -111,90 +113,107 @@ type SpaceliftStacksTableProps = {
   stacks: Stack[];
   loading: boolean;
   triggerRun?: (stackId: string) => void;
+  triggeringStackId?: string | null;
 };
 
 export const SpaceliftStacksTable = ({
   stacks,
   loading,
   triggerRun,
+  triggeringStackId,
 }: SpaceliftStacksTableProps) => {
   const [description, setDescription] = useState<string | null>(null);
   const classes = useStyles();
-  const config = useApi(configApiRef);
+  const config = useApi(coreApis.config);
   const hostUrl = config.getString("spacelift.hostUrl");
   const readOnly = config.getOptionalBoolean("spacelift.readOnly") ?? false;
 
-  const columns: TableColumn<Stack>[] = [
-    {
-      title: "Name",
-      field: "name",
-      highlight: true,
-      render: (row: Stack) => (
-        <Link href={`https://${hostUrl}/stack/${row.id}`} target="_blank">
-          {row.name}
-        </Link>
-      ),
-    },
-    {
-      title: "Description",
-      field: "description",
-      render: (row: Stack) =>
-        renderDescription(row.description, setDescription),
-    },
-    {
-      title: "Labels",
-      field: "labels",
-      render: (row: Stack) => {
-        if (!row.labels.length) return <span>-</span>;
-        return (
-          <Box display="flex" flexWrap="wrap">
-            {row.labels.map((label) => (
-              <Chip
-                key={label}
-                label={label}
-                style={{ margin: "0.25rem" }}
-                size="small"
-              />
-            ))}
-          </Box>
-        );
+  const columns: TableColumn<Stack>[] = useMemo(
+    () => [
+      {
+        title: "Name",
+        field: "name",
+        highlight: true,
+        render: (row: Stack) => (
+          <Link
+            href={`https://${hostUrl}/stack/${row.id}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {row.name}
+          </Link>
+        ),
       },
-    },
-    {
-      title: "Current State",
-      render: (row: Stack) => renderState(classes, row.state),
-    },
-    {
-      title: "Branch",
-      field: "branch",
-    },
-    {
-      title: "Space",
-      render: (row: Stack) => (
-        <Link
-          href={`https://${hostUrl}/spaces/${row.spaceDetails.name}`}
-          target="_blank"
-        >
-          {row.spaceDetails.name}
-        </Link>
-      ),
-    },
-    {
-      width: "30px",
-      render: (row: Stack) => {
-        if (readOnly) return null;
-        const showAction = ALLOW_RETRY_STATES.includes(row.state);
-        if (!showAction) return null;
-        return (
-          <Tooltip title="Trigger run">
-            <IconButton size="small" onClick={() => triggerRun?.(row.id)}>
-              <RepeatIcon />
-            </IconButton>
-          </Tooltip>
-        );
+      {
+        title: "Description",
+        field: "description",
+        render: (row: Stack) =>
+          renderDescription(row.description, setDescription),
       },
-    },
-  ];
+      {
+        title: "Labels",
+        field: "labels",
+        render: (row: Stack) => {
+          if (!row.labels.length) return <span>-</span>;
+          return (
+            <Box display="flex" flexWrap="wrap">
+              {row.labels.map((label) => (
+                <Chip
+                  key={label}
+                  label={label}
+                  style={{ margin: "0.25rem" }}
+                  size="small"
+                />
+              ))}
+            </Box>
+          );
+        },
+      },
+      {
+        title: "Current State",
+        render: (row: Stack) => renderState(classes, row.state),
+      },
+      {
+        title: "Branch",
+        field: "branch",
+      },
+      {
+        title: "Space",
+        render: (row: Stack) => (
+          <Link
+            href={`https://${hostUrl}/spaces/${row.spaceDetails.name}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {row.spaceDetails.name}
+          </Link>
+        ),
+      },
+      {
+        width: "30px",
+        render: (row: Stack) => {
+          if (readOnly || row.canWrite === false) return null;
+          if (triggeringStackId === row.id) {
+            return (
+              <IconButton size="small" disabled aria-label="Triggering run">
+                <CircularProgress size={18} />
+              </IconButton>
+            );
+          }
+          const showAction = ALLOW_RETRY_STATES.includes(row.state);
+          if (!showAction) return null;
+          return (
+            <Tooltip title="Trigger run">
+              <IconButton size="small" onClick={() => triggerRun?.(row.id)}>
+                <RepeatIcon />
+              </IconButton>
+            </Tooltip>
+          );
+        },
+      },
+    ],
+    [classes, hostUrl, readOnly, triggerRun, triggeringStackId],
+  );
 
   const emptyState = (
     <Box className={classes.emptyState}>

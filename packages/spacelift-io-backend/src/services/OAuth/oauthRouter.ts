@@ -1,6 +1,7 @@
 import { HttpAuthService, LoggerService } from '@backstage/backend-plugin-api';
 import express from 'express';
 import Router from 'express-promise-router';
+import { getUserEntityRef } from '../../helpers/auth';
 import { SpaceliftNotConnectedError, SpaceliftOAuthError } from '../../helpers/errors';
 import { SpaceliftViewer } from '../Spacelift/types';
 import { SpaceliftOAuthService } from './oauth.service';
@@ -32,12 +33,19 @@ const callbackPage = (
 const queryParam = (value: unknown): string | undefined =>
   typeof value === 'string' ? value : undefined;
 
-function sendError(res: express.Response, logger: LoggerService, error: any, context: string) {
+function sendError(res: express.Response, logger: LoggerService, error: unknown, context: string) {
   logger.error(`${context}:`, error as Error);
-  const status = typeof error?.status === 'number' ? error.status : 500;
+  const errorLike = error as { status?: unknown; message?: unknown; code?: unknown } | null;
+  const status = typeof errorLike?.status === 'number' ? errorLike.status : 500;
+  const message =
+    typeof errorLike?.message === 'string' && errorLike.message
+      ? errorLike.message
+      : 'An unexpected internal error occurred';
+  const code = typeof errorLike?.code === 'string' ? errorLike.code : undefined;
+
   res.status(status).json({
-    error: error?.message || 'An unexpected internal error occurred',
-    ...(error?.code ? { code: error.code } : {}),
+    error: message,
+    ...(code ? { code } : {}),
   });
 }
 
@@ -58,16 +66,11 @@ export function createOAuthRouter({
 
   router.get('/oauth/status', async (req, res) => {
     try {
-      const credentials = await httpAuth.credentials(req, { allow: ['user'] });
-      const userEntityRef = credentials.principal.userEntityRef;
-      const connected = await oauthService.isConnected(userEntityRef);
-      if (!connected) {
-        res.json({ connected: false, viewer: null });
-        return;
-      }
+      const userEntityRef = await getUserEntityRef(httpAuth, req);
 
       if (!getViewer) {
-        res.json({ connected: true, viewer: null });
+        const connected = await oauthService.isConnected(userEntityRef);
+        res.json({ connected, viewer: null });
         return;
       }
 
@@ -80,9 +83,8 @@ export function createOAuthRouter({
           res.json({ connected: false, viewer: null });
           return;
         }
-        logger.warn(
-          `Failed to load Spacelift viewer for ${userEntityRef}: ${(error as Error).message}`
-        );
+        const message = error instanceof Error ? error.message : String(error);
+        logger.warn(`Failed to load Spacelift viewer for ${userEntityRef}: ${message}`);
         res.json({ connected: true, viewer: null });
       }
     } catch (error) {
@@ -92,10 +94,8 @@ export function createOAuthRouter({
 
   router.get('/oauth/start', async (req, res) => {
     try {
-      const credentials = await httpAuth.credentials(req, { allow: ['user'] });
-      const authorizationUrl = await oauthService.createAuthorizationUrl(
-        credentials.principal.userEntityRef
-      );
+      const userEntityRef = await getUserEntityRef(httpAuth, req);
+      const authorizationUrl = await oauthService.createAuthorizationUrl(userEntityRef);
       res.json({ authorizationUrl });
     } catch (error) {
       sendError(res, logger, error, 'Error starting Spacelift connection');
@@ -131,8 +131,8 @@ export function createOAuthRouter({
 
   router.post('/oauth/logout', async (req, res) => {
     try {
-      const credentials = await httpAuth.credentials(req, { allow: ['user'] });
-      await oauthService.disconnect(credentials.principal.userEntityRef);
+      const userEntityRef = await getUserEntityRef(httpAuth, req);
+      await oauthService.disconnect(userEntityRef);
       res.status(204).end();
     } catch (error) {
       sendError(res, logger, error, 'Error disconnecting Spacelift account');

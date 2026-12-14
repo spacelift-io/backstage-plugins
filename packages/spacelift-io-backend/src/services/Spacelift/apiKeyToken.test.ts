@@ -62,6 +62,23 @@ describe('createApiKeyTokenProvider', () => {
     jest.useRealTimers();
   });
 
+  it('should share a single in-flight request for concurrent callers', async () => {
+    let resolveRequest!: (value: { apiKeyUser: { jwt: string } }) => void;
+    (request as jest.Mock).mockReturnValueOnce(
+      new Promise(resolve => {
+        resolveRequest = resolve;
+      })
+    );
+    const provider = createProvider();
+
+    const first = provider.getToken();
+    const second = provider.getToken();
+    resolveRequest({ apiKeyUser: { jwt: 'shared-jwt' } });
+
+    await expect(Promise.all([first, second])).resolves.toEqual(['shared-jwt', 'shared-jwt']);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it('should throw a descriptive error when token fetching fails', async () => {
     (request as jest.Mock).mockRejectedValueOnce(new Error('Failed to fetch token'));
     await expect(createProvider().getToken()).rejects.toThrow(

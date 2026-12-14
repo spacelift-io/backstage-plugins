@@ -1,9 +1,9 @@
-import { useApi } from '@backstage/core-plugin-api';
+import { useApi } from '@backstage/frontend-plugin-api';
 import { act, renderHook } from '@testing-library/react';
 import { useSpaceliftAuth } from './useSpaceliftAuth';
 
-jest.mock('@backstage/core-plugin-api', () => ({
-  ...jest.requireActual('@backstage/core-plugin-api'),
+jest.mock('@backstage/frontend-plugin-api', () => ({
+  ...jest.requireActual('@backstage/frontend-plugin-api'),
   useApi: jest.fn(),
 }));
 
@@ -31,14 +31,18 @@ describe('useSpaceliftAuth', () => {
     jest.restoreAllMocks();
   });
 
-  it('should load initial OAuth status on mount', async () => {
+  it('should default to OAuth enabled with loading true until initial status resolves', async () => {
     mockSpaceliftApi.getOAuthStatus.mockResolvedValueOnce({ enabled: true, connected: true });
 
     const { result } = renderHook(() => useSpaceliftAuth());
+    expect(result.current.loading).toBe(true);
+    expect(result.current.oauthEnabled).toBe(true);
+
     await act(async () => {
       await Promise.resolve();
     });
 
+    expect(result.current.loading).toBe(false);
     expect(result.current.oauthEnabled).toBe(true);
     expect(result.current.connected).toBe(true);
     expect(result.current.error).toBeNull();
@@ -249,5 +253,30 @@ describe('useSpaceliftAuth', () => {
     });
 
     expect(result.current.error?.message).toEqual('Logout failed');
+  });
+
+  it('should stop polling and surface an error if sign-in times out', async () => {
+    mockSpaceliftApi.startOAuth.mockResolvedValueOnce({
+      authorizationUrl: 'https://ishdril.app.spacelift.tf/oauth2/authorize?state=timeout',
+    });
+    const fakePopup = { closed: false, close: jest.fn() };
+    jest.spyOn(window, 'open').mockReturnValue(fakePopup as unknown as Window);
+
+    const { result } = renderHook(() => useSpaceliftAuth());
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      await result.current.connect();
+    });
+
+    await act(async () => {
+      jest.advanceTimersByTime(10 * 60 * 1000);
+      await Promise.resolve();
+    });
+
+    expect(result.current.connecting).toBe(false);
+    expect(result.current.error?.message).toContain('timed out');
   });
 });

@@ -11,6 +11,7 @@ export type StackState =
   | 'PREPARING'
   | 'PREPARING_APPLY'
   | 'PREPARING_REPLAN'
+  | 'QUEUED'
   | 'READY'
   | 'REPLAN_REQUESTED'
   | 'STOPPED'
@@ -23,6 +24,7 @@ export type Stack = {
   labels: string[];
   state: StackState;
   branch: string;
+  canWrite?: boolean;
   spaceDetails: {
     id: string;
     name: string;

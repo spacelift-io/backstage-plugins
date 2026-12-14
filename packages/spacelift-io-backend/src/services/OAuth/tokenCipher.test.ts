@@ -27,4 +27,14 @@ describe('createTokenCipher', () => {
 
     expect(() => cipher.decrypt([iv, authTag, tampered.toString('base64')].join('.'))).toThrow();
   });
+
+  it('should reject an empty encryption key', () => {
+    expect(() => createTokenCipher('')).toThrow('Token encryption key must not be empty');
+    expect(() => createTokenCipher('   ')).toThrow('Token encryption key must not be empty');
+  });
+
+  it('should reject malformed payloads', () => {
+    expect(() => cipher.decrypt('not-a-valid-payload')).toThrow('Invalid encrypted token payload');
+    expect(() => cipher.decrypt('a.b.c')).toThrow('Invalid encrypted token payload');
+  });
 });

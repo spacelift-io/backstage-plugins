@@ -21,19 +21,9 @@ export function createApiKeyTokenProvider({
   const apiUrl = `https://${hostUrl}/graphql`;
   let apiToken: string | null = null;
   let tokenExpiry: Date | null = null;
+  let inFlight: Promise<string> | null = null;
 
-  const getToken = async (): Promise<string> => {
-    if (apiToken && tokenExpiry && new Date() < tokenExpiry) {
-      logger.info('Using cached API token');
-      return apiToken;
-    }
-
-    if (apiToken && tokenExpiry && new Date() >= tokenExpiry) {
-      logger.info('Cached API token expired, clearing cache');
-      apiToken = null;
-      tokenExpiry = null;
-    }
-
+  const fetchToken = async (): Promise<string> => {
     logger.info('Fetching new API token');
 
     const getSpaceliftTokenMutation = gql`
@@ -69,6 +59,28 @@ export function createApiKeyTokenProvider({
         }`
       );
     }
+  };
+
+  const getToken = async (): Promise<string> => {
+    if (apiToken && tokenExpiry && new Date() < tokenExpiry) {
+      logger.info('Using cached API token');
+      return apiToken;
+    }
+
+    if (apiToken && tokenExpiry && new Date() >= tokenExpiry) {
+      logger.info('Cached API token expired, clearing cache');
+      apiToken = null;
+      tokenExpiry = null;
+    }
+
+    if (inFlight) {
+      return inFlight;
+    }
+
+    inFlight = fetchToken().finally(() => {
+      inFlight = null;
+    });
+    return inFlight;
   };
 
   return { getToken };

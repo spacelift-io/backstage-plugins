@@ -1,20 +1,11 @@
 import { LoggerService } from '@backstage/backend-plugin-api';
-import { Stack, TriggerRunResponse } from '../../types';
+import { SpaceliftViewer, Stack, TriggerRunResponse } from '../../types';
+
+export type { SpaceliftViewer };
 
 export type SpaceliftServiceCtx = {
   hostUrl: string;
   logger: LoggerService;
-};
-
-export type SpaceliftViewer = {
-  id: string;
-  name: string;
-  email: string;
-  admin: boolean;
-  teams: string[];
-  identityProvider: string;
-  avatarURL: string;
-  validUntil: number;
 };
 
 /**
@@ -25,4 +16,5 @@ export type SpaceliftService = {
   getStacks: (accessToken: string) => Promise<Stack[]>;
   triggerRun: (accessToken: string, stackId: string) => Promise<TriggerRunResponse>;
   getViewer: (accessToken: string) => Promise<SpaceliftViewer | null>;
+  logout: (accessToken: string) => Promise<void>;
 };

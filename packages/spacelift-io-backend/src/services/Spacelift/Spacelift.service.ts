@@ -1,9 +1,10 @@
-import { gql, request } from "graphql-request";
+import { gql, request } from 'graphql-request';
 import {
   validateStacks,
   validateTriggerRunResult,
-} from "../../helpers/validations";
-import { SpaceliftService, SpaceliftServiceCtx, SpaceliftViewer } from "./types";
+  validateViewer,
+} from '../../helpers/validations';
+import { SpaceliftService, SpaceliftServiceCtx } from './types';
 
 export function createSpaceliftService({
   hostUrl,
@@ -12,7 +13,7 @@ export function createSpaceliftService({
   const apiUrl = `https://${hostUrl}/graphql`;
 
   return {
-    getStacks: async (accessToken) => {
+    getStacks: async accessToken => {
       const stacksQuery = gql`
         query GetStacks {
           stacks {
@@ -22,6 +23,7 @@ export function createSpaceliftService({
             labels
             state
             branch
+            canWrite
             spaceDetails {
               id
               name
@@ -30,17 +32,17 @@ export function createSpaceliftService({
         }
       `;
 
-      logger.info("Fetching stacks");
+      logger.info('Fetching stacks');
       const rawResponse = await request<{ stacks: unknown[] }>(
         apiUrl,
         stacksQuery,
         {},
-        { Authorization: `Bearer ${accessToken}` },
+        { Authorization: `Bearer ${accessToken}` }
       );
 
       const validationResult = validateStacks(rawResponse.stacks);
 
-      logger.info("Stacks fetched and validated successfully 🎉");
+      logger.info('Stacks fetched and validated successfully 🎉');
       return validationResult;
     },
     triggerRun: async (accessToken, stackId) => {
@@ -58,17 +60,15 @@ export function createSpaceliftService({
         apiUrl,
         triggerRunMutation,
         { stackId },
-        { Authorization: `Bearer ${accessToken}` },
+        { Authorization: `Bearer ${accessToken}` }
       );
 
       const validationResult = validateTriggerRunResult(rawResponse.runTrigger);
 
-      logger.info(
-        `Run triggered and validated successfully for stack ${stackId} 🎉`,
-      );
+      logger.info(`Run triggered and validated successfully for stack ${stackId} 🎉`);
       return validationResult;
     },
-    getViewer: async (accessToken) => {
+    getViewer: async accessToken => {
       const viewerQuery = gql`
         query GetViewer {
           viewer {
@@ -84,14 +84,30 @@ export function createSpaceliftService({
         }
       `;
 
-      const rawResponse = await request<{ viewer: SpaceliftViewer | null }>(
+      const rawResponse = await request<{ viewer: unknown }>(
         apiUrl,
         viewerQuery,
         {},
-        { Authorization: `Bearer ${accessToken}` },
+        { Authorization: `Bearer ${accessToken}` }
       );
 
-      return rawResponse.viewer ?? null;
+      return validateViewer(rawResponse.viewer);
+    },
+    logout: async accessToken => {
+      const logoutMutation = gql`
+        mutation Logout {
+          logout {
+            id
+          }
+        }
+      `;
+
+      await request<{ logout: { id: string } | null }>(
+        apiUrl,
+        logoutMutation,
+        {},
+        { Authorization: `Bearer ${accessToken}` }
+      );
     },
   };
 }

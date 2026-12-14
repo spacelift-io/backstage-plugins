@@ -18,12 +18,14 @@ export const StackSchema = z.object({
     'PREPARING',
     'PREPARING_APPLY',
     'PREPARING_REPLAN',
+    'QUEUED',
     'READY',
     'REPLAN_REQUESTED',
     'STOPPED',
     'UNCONFIRMED',
   ]),
   branch: z.string(),
+  canWrite: z.boolean().optional(),
   spaceDetails: z.object({
     id: z.string(),
     name: z.string(),
@@ -37,3 +39,15 @@ export const TriggerRunResponseSchema = z.object({
   state: z.string(),
 });
 export type TriggerRunResponse = z.infer<typeof TriggerRunResponseSchema>;
+
+export const SpaceliftViewerSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  email: z.string(),
+  admin: z.boolean(),
+  teams: z.array(z.string()),
+  identityProvider: z.string(),
+  avatarURL: z.string(),
+  validUntil: z.number(),
+});
+export type SpaceliftViewer = z.infer<typeof SpaceliftViewerSchema>;

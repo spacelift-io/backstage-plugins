@@ -1,15 +1,16 @@
 import { InfoCard } from "@backstage/core-components";
-import { configApiRef, useApi } from "@backstage/core-plugin-api";
-import { Box, Button, Typography } from "@material-ui/core";
+import { coreApis, useApi } from "@backstage/frontend-plugin-api";
+import { Box, Button } from "@material-ui/core";
 import { Alert } from "@material-ui/lab";
 import { isSpaceliftNotConnectedError } from "../../api/SpaceliftApiClient";
 import { useFetchStacks } from "../../hooks/useFetchStacks";
 import { useSpaceliftAuth } from "../../hooks/useSpaceliftAuth";
 import { useTriggerRun } from "../../hooks/useTriggerRun";
+import { ConnectSpaceliftPrompt } from "../ConnectSpaceliftPrompt";
 import { SpaceliftStacksTable } from "../SpaceliftStacksTable";
 
 export const StacksPage = () => {
-  const config = useApi(configApiRef);
+  const config = useApi(coreApis.config);
   const readOnly = config.getOptionalBoolean("spacelift.readOnly") ?? false;
 
   const {
@@ -17,10 +18,11 @@ export const StacksPage = () => {
     loading: stacksLoading,
     error: stacksError,
     retry: getStacks,
+    updateStackState,
   } = useFetchStacks();
   const {
     triggerRun,
-    loading: loadingTriggerRun,
+    triggeringStackId,
     error: errorTriggerRun,
     clear: clearTriggerRunError,
   } = useTriggerRun();
@@ -34,23 +36,18 @@ export const StacksPage = () => {
       clearTriggerRunError();
       getStacks();
     },
-    onDisconnected: () => {
-      clearTriggerRunError();
-      getStacks();
-    },
   });
 
   const handleTriggerRun = async (stackId: string) => {
     const res = await triggerRun(stackId);
     if (res?.id) {
-      getStacks();
+      updateStackState(stackId, "READY");
     }
   };
 
   const notConnected =
     isSpaceliftNotConnectedError(stacksError) ||
     isSpaceliftNotConnectedError(errorTriggerRun);
-  const isLoading = stacksLoading || loadingTriggerRun;
 
   return (
     <Box
@@ -73,18 +70,10 @@ export const StacksPage = () => {
             alignItems="flex-start"
             style={{ gap: "16px" }}
           >
-            <Typography variant="body1">
-              Connect your Spacelift account to view stacks and trigger runs
-              with your own Spacelift permissions.
-            </Typography>
-            <Button
-              variant="contained"
-              color="primary"
-              disabled={connecting}
-              onClick={connect}
-            >
-              {connecting ? "Connecting..." : "Connect with Spacelift"}
-            </Button>
+            <ConnectSpaceliftPrompt
+              connecting={connecting}
+              onConnect={connect}
+            />
           </Box>
         </InfoCard>
       ) : (
@@ -113,8 +102,9 @@ export const StacksPage = () => {
           )}
           <SpaceliftStacksTable
             stacks={stacks}
-            loading={isLoading}
+            loading={stacksLoading}
             triggerRun={readOnly ? undefined : handleTriggerRun}
+            triggeringStackId={triggeringStackId}
           />
         </>
       )}

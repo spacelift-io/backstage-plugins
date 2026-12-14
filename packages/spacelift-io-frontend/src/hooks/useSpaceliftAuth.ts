@@ -1,8 +1,9 @@
-import { useApi } from '@backstage/core-plugin-api';
+import { useApi } from '@backstage/frontend-plugin-api';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ISpaceliftApi, spaceliftApiRef, SpaceliftViewer } from '../api/SpaceliftApiClient';
 
 const OAUTH_POLL_INTERVAL_MS = 1500;
+const OAUTH_POLL_TIMEOUT_MS = 10 * 60 * 1000;
 const OAUTH_CONNECTED_MESSAGE = 'spacelift-oauth-connected';
 
 export type UseSpaceliftAuthOptions = {
@@ -15,13 +16,20 @@ export const useSpaceliftAuth = ({
   onDisconnected,
 }: UseSpaceliftAuthOptions = {}) => {
   const spaceliftApi = useApi<ISpaceliftApi>(spaceliftApiRef);
-  const [oauthEnabled, setOAuthEnabled] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [oauthEnabled, setOAuthEnabled] = useState(true);
   const [connected, setConnected] = useState(false);
   const [viewer, setViewer] = useState<SpaceliftViewer | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+
+  const mountedRef = useRef(true);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const messageListenerRef = useRef<((event: MessageEvent) => void) | null>(null);
+  const onConnectedRef = useRef(onConnected);
+  const onDisconnectedRef = useRef(onDisconnected);
+  onConnectedRef.current = onConnected;
+  onDisconnectedRef.current = onDisconnected;
 
   const stopPolling = useCallback(() => {
     if (pollRef.current !== null) {
@@ -35,22 +43,26 @@ export const useSpaceliftAuth = ({
   }, []);
 
   useEffect(() => {
-    let active = true;
+    mountedRef.current = true;
     spaceliftApi
       .getOAuthStatus()
       .then(status => {
-        if (!active) return;
+        if (!mountedRef.current) return;
         setOAuthEnabled(status.enabled);
         setConnected(status.connected);
         setViewer(status.viewer ?? null);
       })
       .catch(err => {
-        if (!active) return;
+        if (!mountedRef.current) return;
         setError(err as Error);
+      })
+      .finally(() => {
+        if (!mountedRef.current) return;
+        setLoading(false);
       });
 
     return () => {
-      active = false;
+      mountedRef.current = false;
       stopPolling();
     };
   }, [spaceliftApi, stopPolling]);
@@ -84,13 +96,17 @@ export const useSpaceliftAuth = ({
         } else {
           spaceliftApi
             .getOAuthStatus()
-            .then(status => setViewer(status.viewer ?? null))
+            .then(status => {
+              if (mountedRef.current) {
+                setViewer(status.viewer ?? null);
+              }
+            })
             .catch(() => {});
         }
         if (!popup.closed) {
           popup.close();
         }
-        onConnected?.();
+        onConnectedRef.current?.();
       };
 
       const onMessage = (event: MessageEvent) => {
@@ -102,7 +118,14 @@ export const useSpaceliftAuth = ({
       messageListenerRef.current = onMessage;
       window.addEventListener('message', onMessage);
 
+      const startedAt = Date.now();
       pollRef.current = setInterval(async () => {
+        if (Date.now() - startedAt >= OAUTH_POLL_TIMEOUT_MS) {
+          stopPolling();
+          setConnecting(false);
+          setError(new Error('Spacelift sign-in timed out. Please try again.'));
+          return;
+        }
         const popupClosed = popup.closed;
         try {
           const status = await spaceliftApi.getOAuthStatus();
@@ -124,7 +147,7 @@ export const useSpaceliftAuth = ({
       setConnecting(false);
       setError(err as Error);
     }
-  }, [onConnected, spaceliftApi, stopPolling]);
+  }, [spaceliftApi, stopPolling]);
 
   const disconnect = useCallback(async () => {
     stopPolling();
@@ -133,13 +156,16 @@ export const useSpaceliftAuth = ({
       await spaceliftApi.disconnectOAuth();
       setConnected(false);
       setViewer(null);
-      onDisconnected?.();
+      onDisconnectedRef.current?.();
     } catch (err) {
       setError(err as Error);
     }
-  }, [onDisconnected, spaceliftApi, stopPolling]);
+  }, [spaceliftApi, stopPolling]);
+
+  const clearError = useCallback(() => setError(null), []);
 
   return {
+    loading,
     oauthEnabled,
     connected,
     viewer,
@@ -147,6 +173,6 @@ export const useSpaceliftAuth = ({
     error,
     connect,
     disconnect,
-    clearError: () => setError(null),
+    clearError,
   };
 };

@@ -101,4 +101,60 @@ describe('createSpaceliftService', () => {
       );
     });
   });
+
+  describe('getViewer', () => {
+    const mockViewer = {
+      id: 'alice',
+      name: 'Alice Example',
+      email: 'alice@example.com',
+      admin: false,
+      teams: ['platform'],
+      identityProvider: 'GitHub',
+      avatarURL: 'https://example.com/alice.png',
+      validUntil: 1800000000,
+    };
+
+    it('should fetch and validate the viewer with the given access token', async () => {
+      (request as jest.Mock).mockResolvedValueOnce({ viewer: mockViewer });
+
+      const result = await service.getViewer(accessToken);
+
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(request).toHaveBeenCalledWith(
+        endpoint,
+        checkGqlQuery('query GetViewer'),
+        {},
+        authorizationHeader
+      );
+      expect(result).toEqual(mockViewer);
+    });
+
+    it('should return null when viewer is null', async () => {
+      (request as jest.Mock).mockResolvedValueOnce({ viewer: null });
+
+      await expect(service.getViewer(accessToken)).resolves.toBeNull();
+    });
+
+    it('should throw if API returns invalid viewer data', async () => {
+      (request as jest.Mock).mockResolvedValueOnce({ viewer: { id: 123 } });
+
+      await expect(service.getViewer(accessToken)).rejects.toThrow(/Invalid viewer:/);
+    });
+  });
+
+  describe('logout', () => {
+    it('should call the logout mutation with the given access token', async () => {
+      (request as jest.Mock).mockResolvedValueOnce({ logout: { id: 'sess-1' } });
+
+      await service.logout(accessToken);
+
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(request).toHaveBeenCalledWith(
+        endpoint,
+        checkGqlQuery('mutation Logout'),
+        {},
+        authorizationHeader
+      );
+    });
+  });
 });

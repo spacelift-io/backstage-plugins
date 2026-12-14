@@ -15,6 +15,7 @@ describe('SpaceliftSettings', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUseSpaceliftAuth.mockReturnValue({
+      loading: false,
       oauthEnabled: true,
       connected: false,
       connecting: false,
@@ -25,8 +26,29 @@ describe('SpaceliftSettings', () => {
     });
   });
 
+  it('shows a loading indicator while checking OAuth status', async () => {
+    mockUseSpaceliftAuth.mockReturnValue({
+      loading: true,
+      oauthEnabled: true,
+      connected: false,
+      connecting: false,
+      error: null,
+      connect: mockConnect,
+      disconnect: mockDisconnect,
+      clearError: mockClearError,
+    });
+
+    await renderInTestApp(<SpaceliftSettings />);
+
+    expect(
+      await screen.findByLabelText('Checking Spacelift connection')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/uses a shared Spacelift API key/i)).not.toBeInTheDocument();
+  });
+
   it('shows shared API key message when OAuth is not enabled', async () => {
     mockUseSpaceliftAuth.mockReturnValue({
+      loading: false,
       oauthEnabled: false,
       connected: false,
       connecting: false,

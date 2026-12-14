@@ -34,6 +34,7 @@ const tokenBody = (overrides: Record<string, unknown> = {}) => ({
 describe('createSpaceliftOAuthService', () => {
   let store: OAuthStore;
   let fetchImpl: jest.Mock;
+  let revokeSession: jest.Mock;
   let service: SpaceliftOAuthService;
   const logger = mockServices.logger.mock();
 
@@ -57,12 +58,14 @@ describe('createSpaceliftOAuthService', () => {
     jest.clearAllMocks();
     store = await createOAuthStore({ knex: await databases.init('SQLITE_3'), migrationsDir });
     fetchImpl = jest.fn();
+    revokeSession = jest.fn().mockResolvedValue(undefined);
     service = createSpaceliftOAuthService({
       hostUrl,
       callbackUrl,
       store,
       cipher,
       logger,
+      revokeSession,
       fetchImpl: fetchImpl as unknown as typeof fetch,
     });
   });
@@ -452,12 +455,10 @@ describe('createSpaceliftOAuthService', () => {
   });
 
   describe('isConnected and disconnect', () => {
-    it('should report the connection status, revoke via logout mutation, and remove tokens on disconnect', async () => {
+    it('should report the connection status, revoke the session, and remove tokens on disconnect', async () => {
       await expect(service.isConnected(userEntityRef)).resolves.toBe(false);
 
       await connect();
-      fetchImpl.mockClear();
-      fetchImpl.mockResolvedValueOnce(jsonResponse(200, { data: { logout: { id: 'sess-1' } } }));
       await expect(service.isConnected(userEntityRef)).resolves.toBe(true);
 
       await service.disconnect(userEntityRef);
@@ -465,40 +466,21 @@ describe('createSpaceliftOAuthService', () => {
       await expect(service.getAccessToken(userEntityRef)).rejects.toThrow(
         SpaceliftNotConnectedError
       );
-      expect(fetchImpl).toHaveBeenCalledWith(`https://${hostUrl}/graphql`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: 'Bearer access-1',
-        },
-        body: JSON.stringify({ query: 'mutation Logout { logout { id } }' }),
-      });
+      expect(revokeSession).toHaveBeenCalledWith('access-1');
     });
 
     it('should skip remote logout when token only has graphql:read scope', async () => {
       await connect({ scope: 'graphql:read' });
-      fetchImpl.mockClear();
 
       await service.disconnect(userEntityRef);
 
-      expect(fetchImpl).not.toHaveBeenCalled();
+      expect(revokeSession).not.toHaveBeenCalled();
       await expect(service.isConnected(userEntityRef)).resolves.toBe(false);
     });
 
-    it('should still disconnect locally when remote logout returns an HTTP error', async () => {
+    it('should still disconnect locally when remote logout fails', async () => {
       await connect();
-      fetchImpl.mockClear();
-      fetchImpl.mockResolvedValueOnce(jsonResponse(500, {}));
-
-      await service.disconnect(userEntityRef);
-      await expect(service.isConnected(userEntityRef)).resolves.toBe(false);
-      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('HTTP 500'));
-    });
-
-    it('should still disconnect locally when remote logout throws a network error', async () => {
-      await connect();
-      fetchImpl.mockClear();
-      fetchImpl.mockRejectedValueOnce(new Error('network down'));
+      revokeSession.mockRejectedValueOnce(new Error('network down'));
 
       await service.disconnect(userEntityRef);
       await expect(service.isConnected(userEntityRef)).resolves.toBe(false);

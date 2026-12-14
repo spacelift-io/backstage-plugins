@@ -1,12 +1,16 @@
-import { useApi } from '@backstage/core-plugin-api';
+import { useApi } from '@backstage/frontend-plugin-api';
 import { act, renderHook } from '@testing-library/react';
 import { generateMockStacks } from '../__test__/mocks/stacks';
+import {
+  SPACELIFT_NOT_CONNECTED_CODE,
+  SpaceliftApiError,
+} from '../api/SpaceliftApiClient';
 import { POLL_INTERVAL } from '../constants';
 import { useFetchStacks } from './useFetchStacks';
 
 // Mock dependencies
-jest.mock('@backstage/core-plugin-api', () => ({
-  ...jest.requireActual('@backstage/core-plugin-api'),
+jest.mock('@backstage/frontend-plugin-api', () => ({
+  ...jest.requireActual('@backstage/frontend-plugin-api'),
   useApi: jest.fn(),
 }));
 
@@ -167,5 +171,77 @@ describe('useFetchStacks', () => {
     });
 
     expect(result.current.error).toBeNull();
+  });
+
+  it('should pause polling when the user is not connected and resume after retry', async () => {
+    const notConnectedError = new SpaceliftApiError(
+      'Connect your Spacelift account to continue',
+      401,
+      SPACELIFT_NOT_CONNECTED_CODE
+    );
+    const mockStacks = generateMockStacks(1);
+    mockSpaceliftApi.getStacks
+      .mockRejectedValueOnce(notConnectedError)
+      .mockResolvedValue(mockStacks);
+
+    const { result } = renderHook(() => useFetchStacks());
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockSpaceliftApi.getStacks).toHaveBeenCalledTimes(1);
+
+    // Polling should be paused while not connected
+    await act(async () => {
+      jest.advanceTimersByTime(POLL_INTERVAL * 3);
+    });
+    expect(mockSpaceliftApi.getStacks).toHaveBeenCalledTimes(1);
+
+    // After connecting and retrying, polling resumes
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(mockSpaceliftApi.getStacks).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      jest.advanceTimersByTime(POLL_INTERVAL);
+    });
+    expect(mockSpaceliftApi.getStacks).toHaveBeenCalledTimes(3);
+  });
+
+  it('should update a single stack state in memory and preserve it across stale polls', async () => {
+    const mockStacks = generateMockStacks(2);
+    const updatedStacks = [
+      { ...mockStacks[0], state: 'PLANNING' as const },
+      mockStacks[1],
+    ];
+    mockSpaceliftApi.getStacks
+      .mockResolvedValueOnce(mockStacks)
+      .mockResolvedValueOnce(mockStacks)
+      .mockResolvedValueOnce(updatedStacks);
+
+    const { result } = renderHook(() => useFetchStacks());
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    act(() => {
+      result.current.updateStackState(mockStacks[0].id, 'READY');
+    });
+
+    expect(result.current.stacks[0].state).toBe('READY');
+    expect(result.current.stacks[1].state).toBe(mockStacks[1].state);
+
+    // Poll still returns pre-trigger state: keep optimistic READY
+    await act(async () => {
+      jest.advanceTimersByTime(POLL_INTERVAL);
+    });
+    expect(result.current.stacks[0].state).toBe('READY');
+
+    // Next poll returns transitioned server state: adopt PLANNING
+    await act(async () => {
+      jest.advanceTimersByTime(POLL_INTERVAL);
+    });
+    expect(result.current.stacks[0].state).toBe('PLANNING');
   });
 });

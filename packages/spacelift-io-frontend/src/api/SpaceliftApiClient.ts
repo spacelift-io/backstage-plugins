@@ -1,4 +1,4 @@
-import { createApiRef, DiscoveryApi, FetchApi } from '@backstage/core-plugin-api';
+import { createApiRef, DiscoveryApi, FetchApi } from '@backstage/frontend-plugin-api';
 import { Stack, TriggerRunResponse } from '../types';
 
 export const SPACELIFT_NOT_CONNECTED_CODE = 'SPACELIFT_NOT_CONNECTED';
@@ -42,7 +42,7 @@ export interface ISpaceliftApi {
   disconnectOAuth(): Promise<void>;
 }
 
-export const spaceliftApiRef = createApiRef<ISpaceliftApi>({
+export const spaceliftApiRef = createApiRef<ISpaceliftApi>().with({
   id: 'plugin.spacelift.io.service',
 });
 
@@ -59,32 +59,32 @@ async function throwResponseError(response: Response): Promise<never> {
 export class SpaceliftApi implements ISpaceliftApi {
   constructor(private discoveryApi: DiscoveryApi, private fetchApi: FetchApi) {}
 
-  async getStacks(): Promise<Stack[]> {
+  private async fetchFromBackend(path: string, init?: RequestInit): Promise<Response> {
     const url = await this.discoveryApi.getBaseUrl('spacelift-io');
+    return init ? this.fetchApi.fetch(`${url}${path}`, init) : this.fetchApi.fetch(`${url}${path}`);
+  }
 
-    const response = await this.fetchApi.fetch(`${url}/stacks`);
+  private async fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
+    const response = await this.fetchFromBackend(path, init);
     if (!response.ok) {
       await throwResponseError(response);
     }
     return response.json();
   }
 
-  async triggerRun(stackId: string): Promise<TriggerRunResponse> {
-    const url = await this.discoveryApi.getBaseUrl('spacelift-io');
+  getStacks(): Promise<Stack[]> {
+    return this.fetchJson<Stack[]>('/stacks');
+  }
 
-    const response = await this.fetchApi.fetch(`${url}/stacks/${stackId}/trigger`, {
-      method: 'POST',
-    });
-    if (!response.ok) {
-      await throwResponseError(response);
-    }
-    return response.json();
+  triggerRun(stackId: string): Promise<TriggerRunResponse> {
+    return this.fetchJson<TriggerRunResponse>(
+      `/stacks/${encodeURIComponent(stackId)}/trigger`,
+      { method: 'POST' }
+    );
   }
 
   async getOAuthStatus(): Promise<OAuthStatus> {
-    const url = await this.discoveryApi.getBaseUrl('spacelift-io');
-
-    const response = await this.fetchApi.fetch(`${url}/oauth/status`);
+    const response = await this.fetchFromBackend('/oauth/status');
     if (response.status === 404) {
       return { enabled: false, connected: false };
     }
@@ -95,20 +95,12 @@ export class SpaceliftApi implements ISpaceliftApi {
     return { enabled: true, connected: Boolean(connected), viewer: viewer ?? null };
   }
 
-  async startOAuth(): Promise<{ authorizationUrl: string }> {
-    const url = await this.discoveryApi.getBaseUrl('spacelift-io');
-
-    const response = await this.fetchApi.fetch(`${url}/oauth/start`);
-    if (!response.ok) {
-      await throwResponseError(response);
-    }
-    return response.json();
+  startOAuth(): Promise<{ authorizationUrl: string }> {
+    return this.fetchJson<{ authorizationUrl: string }>('/oauth/start');
   }
 
   async disconnectOAuth(): Promise<void> {
-    const url = await this.discoveryApi.getBaseUrl('spacelift-io');
-
-    const response = await this.fetchApi.fetch(`${url}/oauth/logout`, {
+    const response = await this.fetchFromBackend('/oauth/logout', {
       method: 'POST',
     });
     if (!response.ok) {

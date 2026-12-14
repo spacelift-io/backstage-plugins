@@ -1,16 +1,16 @@
-import { useApi } from '@backstage/core-plugin-api';
+import { useApi } from '@backstage/frontend-plugin-api';
 import { useCallback, useState } from 'react';
 import { ISpaceliftApi, spaceliftApiRef } from '../api/SpaceliftApiClient';
 
 export const useTriggerRun = () => {
-  const [loading, setLoading] = useState(false);
+  const [triggeringStackId, setTriggeringStackId] = useState<string | null>(null);
   const [error, setError] = useState<Error | null>(null);
 
   const spaceliftApi = useApi<ISpaceliftApi>(spaceliftApiRef);
 
   const triggerRun = useCallback(
     async (stackId: string) => {
-      setLoading(true);
+      setTriggeringStackId(stackId);
       setError(null);
       try {
         const response = await spaceliftApi.triggerRun(stackId);
@@ -19,11 +19,19 @@ export const useTriggerRun = () => {
         setError(err as Error);
         return null;
       } finally {
-        setLoading(false);
+        setTriggeringStackId(null);
       }
     },
     [spaceliftApi]
   );
 
-  return { triggerRun, loading, error, clear: () => setError(null) };
+  const clear = useCallback(() => setError(null), []);
+
+  return {
+    triggerRun,
+    triggeringStackId,
+    loading: triggeringStackId !== null,
+    error,
+    clear,
+  };
 };

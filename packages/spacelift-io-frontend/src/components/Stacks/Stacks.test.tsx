@@ -1,4 +1,4 @@
-import { configApiRef } from '@backstage/core-plugin-api';
+import { coreApis } from '@backstage/frontend-plugin-api';
 import { mockApis, renderInTestApp, TestApiProvider } from '@backstage/test-utils';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -26,6 +26,7 @@ const mockUseSpaceliftAuth = useSpaceliftAuth as jest.Mock;
 const mockUseTriggerRun = useTriggerRun as jest.Mock;
 
 const mockGetStacks = jest.fn();
+const mockUpdateStackState = jest.fn();
 const mockClearStacksError = jest.fn();
 const mockTriggerRun = jest.fn();
 const mockClearTriggerRunError = jest.fn();
@@ -47,7 +48,7 @@ const mockReadOnlyConfig = mockApis.config({
 
 const renderInTestEnv = async (children: React.ReactNode) => {
   return renderInTestApp(
-    <TestApiProvider apis={[[configApiRef, mockConfig]]}>{children}</TestApiProvider>
+    <TestApiProvider apis={[[coreApis.config, mockConfig]]}>{children}</TestApiProvider>
   );
 };
 
@@ -59,6 +60,7 @@ describe('StacksPage', () => {
       loading: false,
       error: null,
       retry: mockGetStacks,
+      updateStackState: mockUpdateStackState,
       clear: mockClearStacksError,
     });
     mockUseSpaceliftAuth.mockReturnValue({
@@ -142,8 +144,8 @@ describe('StacksPage', () => {
     );
   });
 
-  it('calls triggerRun and then getStacks on successful run trigger', async () => {
-    mockTriggerRun.mockResolvedValue({ id: 'run123' });
+  it('calls triggerRun and updates stack state in memory on successful run trigger', async () => {
+    mockTriggerRun.mockResolvedValue({ id: 'run123', state: 'QUEUED' });
     await renderInTestEnv(<StacksPage />);
 
     const MockSpaceliftStacksTable = require('../SpaceliftStacksTable')
@@ -161,7 +163,10 @@ describe('StacksPage', () => {
         tableProps.triggerRun('stack1');
       });
       await waitFor(() => expect(mockTriggerRun).toHaveBeenCalledWith('stack1'));
-      await waitFor(() => expect(mockGetStacks).toHaveBeenCalledTimes(1));
+      await waitFor(() =>
+        expect(mockUpdateStackState).toHaveBeenCalledWith('stack1', 'READY')
+      );
+      expect(mockGetStacks).not.toHaveBeenCalled();
     } else {
       throw new Error('SpaceliftStacksTable mock not called with expected triggerRun prop');
     }
@@ -222,7 +227,7 @@ describe('StacksPage', () => {
     });
 
     await renderInTestApp(
-      <TestApiProvider apis={[[configApiRef, mockReadOnlyConfig]]}>
+      <TestApiProvider apis={[[coreApis.config, mockReadOnlyConfig]]}>
         <StacksPage />
       </TestApiProvider>
     );
@@ -232,7 +237,7 @@ describe('StacksPage', () => {
 
   it('passes undefined triggerRun prop when readOnly is enabled', async () => {
     await renderInTestApp(
-      <TestApiProvider apis={[[configApiRef, mockReadOnlyConfig]]}>
+      <TestApiProvider apis={[[coreApis.config, mockReadOnlyConfig]]}>
         <StacksPage />
       </TestApiProvider>
     );

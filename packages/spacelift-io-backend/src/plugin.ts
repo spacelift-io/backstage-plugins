@@ -4,6 +4,7 @@ import {
   resolvePackagePath,
 } from '@backstage/backend-plugin-api';
 import type express from 'express';
+import { getUserEntityRef } from './helpers/auth';
 import { createRouter } from './router';
 import { createApiKeyTokenProvider } from './services/Spacelift/apiKeyToken';
 import { createSpaceliftService } from './services/Spacelift/Spacelift.service';
@@ -63,6 +64,7 @@ export const spaceliftIoPlugin = createBackendPlugin({
             store,
             cipher: createTokenCipher(tokenEncryptionKey),
             logger,
+            revokeSession: spaceliftService.logout,
           });
 
           const appBaseUrl = config.getOptionalString('app.baseUrl');
@@ -82,14 +84,10 @@ export const spaceliftIoPlugin = createBackendPlugin({
             allow: 'unauthenticated',
           });
 
-          getAccessToken = async req => {
-            const credentials = await httpAuth.credentials(req, { allow: ['user'] });
-            return oauthService.getAccessToken(credentials.principal.userEntityRef);
-          };
-          onUnauthorized = async req => {
-            const credentials = await httpAuth.credentials(req, { allow: ['user'] });
-            await oauthService.disconnect(credentials.principal.userEntityRef);
-          };
+          getAccessToken = async req =>
+            oauthService.getAccessToken(await getUserEntityRef(httpAuth, req));
+          onUnauthorized = async req =>
+            oauthService.disconnect(await getUserEntityRef(httpAuth, req));
         } else if (apiKey && apiSecret) {
           const apiKeyTokenProvider = createApiKeyTokenProvider({
             hostUrl,

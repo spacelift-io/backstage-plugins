@@ -36,6 +36,7 @@ export type SpaceliftOAuthServiceCtx = {
   store: OAuthStore;
   cipher: TokenCipher;
   logger: LoggerService;
+  revokeSession?: (accessToken: string) => Promise<void>;
   fetchImpl?: typeof fetch;
 };
 
@@ -76,6 +77,7 @@ export function createSpaceliftOAuthService({
   store,
   cipher,
   logger,
+  revokeSession,
   fetchImpl = fetch,
 }: SpaceliftOAuthServiceCtx): SpaceliftOAuthService {
   const baseUrl = `https://${hostUrl}`;
@@ -352,27 +354,16 @@ export function createSpaceliftOAuthService({
       const tokens = await store.getUserTokens(userEntityRef);
       await store.deleteUserTokens(userEntityRef);
 
-      if (tokens && isAccessTokenFresh(tokens)) {
+      if (revokeSession && tokens && isAccessTokenFresh(tokens)) {
         const hasWriteScope = !tokens.scope || tokens.scope.split(/\s+/).includes('graphql:write');
         if (hasWriteScope) {
           try {
             const accessToken = cipher.decrypt(tokens.accessToken);
-            const response = await fetchImpl(`${baseUrl}/graphql`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${accessToken}`,
-              },
-              body: JSON.stringify({ query: 'mutation Logout { logout { id } }' }),
-            });
-            if (!response.ok) {
-              logger.warn(
-                `Failed to revoke Spacelift OAuth session for ${userEntityRef}: HTTP ${response.status}`
-              );
-            }
+            await revokeSession(accessToken);
           } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
             logger.warn(
-              `Failed to revoke Spacelift OAuth session for ${userEntityRef}: ${(error as Error).message}`
+              `Failed to revoke Spacelift OAuth session for ${userEntityRef}: ${message}`
             );
           }
         }
