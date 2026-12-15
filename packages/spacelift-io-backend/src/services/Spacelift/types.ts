@@ -1,16 +1,14 @@
 import { LoggerService } from '@backstage/backend-plugin-api';
-import { Stack, TriggerRunResponse } from '../../types';
 
 export type SpaceliftServiceCtx = {
-  api: {
-    hostUrl: string;
-    apiKey: string;
-    apiSecret: string;
-  };
+  hostUrl: string;
   logger: LoggerService;
 };
 
+/**
+ * Internal Spacelift GraphQL operations used by the OAuth lifecycle.
+ * Feature queries and mutations are forwarded through POST /graphql.
+ */
 export type SpaceliftService = {
-  getStacks: () => Promise<Stack[]>;
-  triggerRun: (stackId: string) => Promise<TriggerRunResponse>;
+  logout: (accessToken: string) => Promise<void>;
 };
