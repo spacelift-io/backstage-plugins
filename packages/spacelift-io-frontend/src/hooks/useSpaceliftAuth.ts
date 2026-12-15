@@ -1,6 +1,6 @@
 import { useApi } from '@backstage/frontend-plugin-api';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ISpaceliftApi, spaceliftApiRef, SpaceliftViewer } from '../api/SpaceliftApiClient';
+import { ISpaceliftApi, spaceliftApiRef } from '../api/SpaceliftApiClient';
 
 const OAUTH_POLL_INTERVAL_MS = 1500;
 const OAUTH_POLL_TIMEOUT_MS = 10 * 60 * 1000;
@@ -19,7 +19,6 @@ export const useSpaceliftAuth = ({
   const [loading, setLoading] = useState(true);
   const [oauthEnabled, setOAuthEnabled] = useState(true);
   const [connected, setConnected] = useState(false);
-  const [viewer, setViewer] = useState<SpaceliftViewer | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<Error | null>(null);
 
@@ -50,7 +49,6 @@ export const useSpaceliftAuth = ({
         if (!mountedRef.current) return;
         setOAuthEnabled(status.enabled);
         setConnected(status.connected);
-        setViewer(status.viewer ?? null);
       })
       .catch(err => {
         if (!mountedRef.current) return;
@@ -86,23 +84,11 @@ export const useSpaceliftAuth = ({
         return;
       }
 
-      const finishConnection = (nextViewer?: SpaceliftViewer | null) => {
+      const finishConnection = () => {
         stopPolling();
         setOAuthEnabled(true);
         setConnected(true);
         setConnecting(false);
-        if (nextViewer !== undefined) {
-          setViewer(nextViewer);
-        } else {
-          spaceliftApi
-            .getOAuthStatus()
-            .then(status => {
-              if (mountedRef.current) {
-                setViewer(status.viewer ?? null);
-              }
-            })
-            .catch(() => {});
-        }
         if (!popup.closed) {
           popup.close();
         }
@@ -130,7 +116,7 @@ export const useSpaceliftAuth = ({
         try {
           const status = await spaceliftApi.getOAuthStatus();
           if (status.connected) {
-            finishConnection(status.viewer ?? null);
+            finishConnection();
             return;
           }
           if (popupClosed) {
@@ -155,7 +141,6 @@ export const useSpaceliftAuth = ({
     try {
       await spaceliftApi.disconnectOAuth();
       setConnected(false);
-      setViewer(null);
       onDisconnectedRef.current?.();
     } catch (err) {
       setError(err as Error);
@@ -168,7 +153,6 @@ export const useSpaceliftAuth = ({
     loading,
     oauthEnabled,
     connected,
-    viewer,
     connecting,
     error,
     connect,

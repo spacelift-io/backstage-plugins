@@ -11,6 +11,15 @@ import {
 
 const mockHost = 'https://example.spacelift.io';
 
+const graphqlOkResponse = (body: unknown) => ({
+  ok: true,
+  status: 200,
+  statusText: 'OK',
+  headers: new Headers({ 'content-type': 'application/json' }),
+  json: async () => body,
+  text: async () => JSON.stringify(body),
+});
+
 describe('SpaceliftApiClient', () => {
   let client: SpaceliftApi;
   let fetchApi: MockFetchApi;
@@ -29,18 +38,19 @@ describe('SpaceliftApiClient', () => {
   });
 
   describe('getStacks', () => {
-    it('should fetch stacks successfully', async () => {
+    it('should fetch stacks via POST /graphql', async () => {
       const mockStacks = generateMockStacks(1);
 
-      fetchSpy.mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        statusText: 'OK',
-        json: async () => mockStacks,
-      });
+      fetchSpy.mockResolvedValueOnce(graphqlOkResponse({ data: { stacks: mockStacks } }));
       const stacks = await client.getStacks();
 
-      expect(fetchApi.fetch).toHaveBeenCalledWith(`${mockHost}/api/spacelift-io/stacks`);
+      const [calledUrl, init] = fetchSpy.mock.calls[0];
+      expect(String(calledUrl)).toBe(`${mockHost}/api/spacelift-io/graphql`);
+      expect(init.method).toBe('POST');
+      expect(JSON.parse(init.body)).toMatchObject({
+        operationName: 'GetStacks',
+        query: expect.stringContaining('query GetStacks'),
+      });
       expect(stacks).toEqual(mockStacks);
     });
 
@@ -55,6 +65,7 @@ describe('SpaceliftApiClient', () => {
         ok: false,
         status: 401,
         statusText: 'Unauthorized',
+        headers: new Headers({ 'content-type': 'application/json' }),
         json: async () => ({
           error: 'Connect your Spacelift account to continue',
           code: SPACELIFT_NOT_CONNECTED_CODE,
@@ -77,6 +88,7 @@ describe('SpaceliftApiClient', () => {
         ok: false,
         status: 502,
         statusText: 'Bad Gateway',
+        headers: new Headers(),
         json: async () => {
           throw new SyntaxError('invalid json');
         },
@@ -93,6 +105,7 @@ describe('SpaceliftApiClient', () => {
         ok: false,
         status: 500,
         statusText: '',
+        headers: new Headers(),
         json: async () => ({}),
       });
 
@@ -101,28 +114,52 @@ describe('SpaceliftApiClient', () => {
         status: 500,
       });
     });
+
+    it('should surface GraphQL errors returned with HTTP 200', async () => {
+      fetchSpy.mockResolvedValueOnce(
+        graphqlOkResponse({
+          data: null,
+          errors: [{ message: 'stack is locked' }],
+        })
+      );
+
+      await expect(client.getStacks()).rejects.toMatchObject({
+        message: 'stack is locked',
+        status: 500,
+      });
+    });
+
+    it('should map unauthorized GraphQL errors to status 403', async () => {
+      fetchSpy.mockResolvedValueOnce(
+        graphqlOkResponse({
+          data: null,
+          errors: [{ message: "unauthorized: you need 'RUN_TRIGGER' permission" }],
+        })
+      );
+
+      await expect(client.getStacks()).rejects.toMatchObject({
+        message: "unauthorized: you need 'RUN_TRIGGER' permission",
+        status: 403,
+      });
+    });
   });
 
   describe('triggerRun', () => {
     const stackId = 'test-stack-id';
     const mockRunResponse: TriggerRunResponse = { id: 'run-123', state: 'APPLYING' };
 
-    it('should trigger a run successfully', async () => {
-      fetchSpy.mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        statusText: 'OK',
-        json: async () => mockRunResponse,
-      });
+    it('should trigger a run via POST /graphql', async () => {
+      fetchSpy.mockResolvedValueOnce(graphqlOkResponse({ data: { runTrigger: mockRunResponse } }));
 
       const response = await client.triggerRun(stackId);
 
-      expect(fetchApi.fetch).toHaveBeenCalledWith(
-        `${mockHost}/api/spacelift-io/stacks/${stackId}/trigger`,
-        expect.objectContaining({
-          method: 'POST',
-        })
-      );
+      const [calledUrl, init] = fetchSpy.mock.calls[0];
+      expect(String(calledUrl)).toBe(`${mockHost}/api/spacelift-io/graphql`);
+      expect(init.method).toBe('POST');
+      expect(JSON.parse(init.body)).toMatchObject({
+        operationName: 'TriggerRun',
+        variables: { stackId },
+      });
       expect(response).toEqual(mockRunResponse);
     });
 
@@ -137,10 +174,35 @@ describe('SpaceliftApiClient', () => {
         ok: false,
         status: 403,
         statusText: 'Forbidden',
+        headers: new Headers({ 'content-type': 'application/json' }),
         json: async () => ({ error: 'Auth error' }),
       });
 
       await expect(client.triggerRun(stackId)).rejects.toThrow('Auth error');
+    });
+  });
+
+  describe('getViewer', () => {
+    it('should fetch viewer via POST /graphql', async () => {
+      const mockViewer = {
+        id: 'alice',
+        name: 'Alice Example',
+        email: 'alice@example.com',
+        admin: false,
+        teams: ['platform'],
+        identityProvider: 'GitHub',
+        avatarURL: 'https://example.com/alice.png',
+        validUntil: 1800000000,
+      };
+      fetchSpy.mockResolvedValueOnce(graphqlOkResponse({ data: { viewer: mockViewer } }));
+
+      const viewer = await client.getViewer();
+
+      const [calledUrl, init] = fetchSpy.mock.calls[0];
+      expect(String(calledUrl)).toBe(`${mockHost}/api/spacelift-io/graphql`);
+      expect(init.method).toBe('POST');
+      expect(JSON.parse(init.body)).toMatchObject({ operationName: 'GetViewer' });
+      expect(viewer).toEqual(mockViewer);
     });
   });
 
@@ -155,7 +217,6 @@ describe('SpaceliftApiClient', () => {
       await expect(client.getOAuthStatus()).resolves.toEqual({
         enabled: true,
         connected: true,
-        viewer: null,
       });
       expect(fetchApi.fetch).toHaveBeenCalledWith(`${mockHost}/api/spacelift-io/oauth/status`);
     });

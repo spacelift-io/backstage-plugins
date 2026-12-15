@@ -1,15 +1,24 @@
-import { renderInTestApp } from '@backstage/test-utils';
+import { renderInTestApp, TestApiProvider } from '@backstage/test-utils';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { spaceliftApiRef } from '../../api/SpaceliftApiClient';
 import { useSpaceliftAuth } from '../../hooks/useSpaceliftAuth';
 import { SpaceliftSettings } from './SpaceliftSettings';
 
 jest.mock('../../hooks/useSpaceliftAuth');
 
 const mockUseSpaceliftAuth = useSpaceliftAuth as jest.Mock;
+const mockGetViewer = jest.fn();
 const mockConnect = jest.fn();
 const mockDisconnect = jest.fn();
 const mockClearError = jest.fn();
+
+const renderSettings = () =>
+  renderInTestApp(
+    <TestApiProvider apis={[[spaceliftApiRef, { getViewer: mockGetViewer }]]}>
+      <SpaceliftSettings />
+    </TestApiProvider>
+  );
 
 describe('SpaceliftSettings', () => {
   beforeEach(() => {
@@ -38,7 +47,7 @@ describe('SpaceliftSettings', () => {
       clearError: mockClearError,
     });
 
-    await renderInTestApp(<SpaceliftSettings />);
+    await renderSettings();
 
     expect(
       await screen.findByLabelText('Checking Spacelift connection')
@@ -58,7 +67,7 @@ describe('SpaceliftSettings', () => {
       clearError: mockClearError,
     });
 
-    await renderInTestApp(<SpaceliftSettings />);
+    await renderSettings();
 
     expect(
       await screen.findByText(/uses a shared Spacelift API key/i)
@@ -67,7 +76,7 @@ describe('SpaceliftSettings', () => {
   });
 
   it('shows Connect button when OAuth is enabled and not connected', async () => {
-    await renderInTestApp(<SpaceliftSettings />);
+    await renderSettings();
 
     const button = await screen.findByRole('button', { name: /Connect with Spacelift/i });
     await userEvent.click(button);
@@ -85,25 +94,26 @@ describe('SpaceliftSettings', () => {
       clearError: mockClearError,
     });
 
-    await renderInTestApp(<SpaceliftSettings />);
+    await renderSettings();
 
     expect(await screen.findByRole('button', { name: /Connecting\.\.\./i })).toBeDisabled();
   });
 
   it('shows Disconnect button and viewer details when connected', async () => {
+    mockGetViewer.mockResolvedValueOnce({
+      id: 'alice',
+      name: 'Alice Example',
+      email: 'alice@example.com',
+      admin: false,
+      teams: ['platform', 'devops'],
+      identityProvider: 'GitHub',
+      avatarURL: 'https://example.com/alice.png',
+      validUntil: 1800000000,
+    });
     mockUseSpaceliftAuth.mockReturnValue({
+      loading: false,
       oauthEnabled: true,
       connected: true,
-      viewer: {
-        id: 'alice',
-        name: 'Alice Example',
-        email: 'alice@example.com',
-        admin: false,
-        teams: ['platform', 'devops'],
-        identityProvider: 'GitHub',
-        avatarURL: 'https://example.com/alice.png',
-        validUntil: 1800000000,
-      },
       connecting: false,
       error: null,
       connect: mockConnect,
@@ -111,7 +121,7 @@ describe('SpaceliftSettings', () => {
       clearError: mockClearError,
     });
 
-    await renderInTestApp(<SpaceliftSettings />);
+    await renderSettings();
 
     expect(await screen.findByText('Alice Example')).toBeInTheDocument();
     expect(screen.getByText('alice@example.com')).toBeInTheDocument();
@@ -136,7 +146,7 @@ describe('SpaceliftSettings', () => {
       clearError: mockClearError,
     });
 
-    await renderInTestApp(<SpaceliftSettings />);
+    await renderSettings();
 
     expect(
       await screen.findByText('Spacelift authentication failed: Logout failed')

@@ -44,12 +44,11 @@ export const spaceliftIoPlugin = createBackendPlugin({
           );
         }
 
-        const spaceliftService = createSpaceliftService({ hostUrl, logger });
-
         let getAccessToken: (req: express.Request) => Promise<string>;
         let onUnauthorized: ((req: express.Request) => Promise<void>) | undefined;
 
         if (tokenEncryptionKey) {
+          const spaceliftService = createSpaceliftService({ hostUrl, logger });
           const knex = await database.getClient();
           const store = await createOAuthStore({
             knex,
@@ -76,7 +75,6 @@ export const spaceliftIoPlugin = createBackendPlugin({
               oauthService,
               logger,
               appOrigin,
-              getViewer: spaceliftService.getViewer,
             })
           );
           httpRouter.addAuthPolicy({
@@ -104,7 +102,7 @@ export const spaceliftIoPlugin = createBackendPlugin({
 
         httpRouter.use(
           await createRouter({
-            spaceliftService,
+            hostUrl,
             logger,
             readOnly,
             getAccessToken,

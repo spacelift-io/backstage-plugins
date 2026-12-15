@@ -1,4 +1,7 @@
 import { createApiRef, DiscoveryApi, FetchApi } from '@backstage/frontend-plugin-api';
+import { ClientError, GraphQLClient, Variables } from 'graphql-request';
+import { GET_STACKS_QUERY, TRIGGER_RUN_MUTATION } from '../graphql/stacks';
+import { GET_VIEWER_QUERY } from '../graphql/viewer';
 import { Stack, TriggerRunResponse } from '../types';
 
 export const SPACELIFT_NOT_CONNECTED_CODE = 'SPACELIFT_NOT_CONNECTED';
@@ -31,12 +34,16 @@ export type SpaceliftViewer = {
 export type OAuthStatus = {
   enabled: boolean;
   connected: boolean;
-  viewer?: SpaceliftViewer | null;
 };
 
 export interface ISpaceliftApi {
+  graphql<TData, TVariables extends Variables = Variables>(
+    document: string,
+    variables?: TVariables
+  ): Promise<TData>;
   getStacks(): Promise<Stack[]>;
   triggerRun(stackId: string): Promise<TriggerRunResponse>;
+  getViewer(): Promise<SpaceliftViewer | null>;
   getOAuthStatus(): Promise<OAuthStatus>;
   startOAuth(): Promise<{ authorizationUrl: string }>;
   disconnectOAuth(): Promise<void>;
@@ -56,6 +63,10 @@ async function throwResponseError(response: Response): Promise<never> {
   throw new SpaceliftApiError(message, response.status, code);
 }
 
+function graphqlErrorStatus(message: string): number {
+  return message.toLowerCase().startsWith('unauthorized') ? 403 : 500;
+}
+
 export class SpaceliftApi implements ISpaceliftApi {
   constructor(private discoveryApi: DiscoveryApi, private fetchApi: FetchApi) {}
 
@@ -72,15 +83,47 @@ export class SpaceliftApi implements ISpaceliftApi {
     return response.json();
   }
 
-  getStacks(): Promise<Stack[]> {
-    return this.fetchJson<Stack[]>('/stacks');
+  async graphql<TData, TVariables extends Variables = Variables>(
+    document: string,
+    variables?: TVariables
+  ): Promise<TData> {
+    const url = await this.discoveryApi.getBaseUrl('spacelift-io');
+    const client = new GraphQLClient(`${url}/graphql`, {
+      fetch: async (input, init) => {
+        const response = await this.fetchApi.fetch(input, init);
+        if (!response.ok) {
+          await throwResponseError(response);
+        }
+        return response;
+      },
+    });
+
+    try {
+      return await client.request<TData>(document, variables);
+    } catch (error) {
+      if (error instanceof ClientError) {
+        const message = error.response.errors?.[0]?.message || 'GraphQL request failed';
+        throw new SpaceliftApiError(message, graphqlErrorStatus(message));
+      }
+      throw error;
+    }
   }
 
-  triggerRun(stackId: string): Promise<TriggerRunResponse> {
-    return this.fetchJson<TriggerRunResponse>(
-      `/stacks/${encodeURIComponent(stackId)}/trigger`,
-      { method: 'POST' }
-    );
+  async getStacks(): Promise<Stack[]> {
+    const data = await this.graphql<{ stacks: Stack[] }>(GET_STACKS_QUERY);
+    return data.stacks;
+  }
+
+  async triggerRun(stackId: string): Promise<TriggerRunResponse> {
+    const data = await this.graphql<{ runTrigger: TriggerRunResponse }>(TRIGGER_RUN_MUTATION, {
+      stackId,
+    });
+    return data.runTrigger;
+  }
+
+  async getViewer(): Promise<SpaceliftViewer | null> {
+    const data = await this.graphql<{ viewer: SpaceliftViewer | null }>(GET_VIEWER_QUERY);
+    return data.viewer;
   }
 
   async getOAuthStatus(): Promise<OAuthStatus> {
@@ -91,8 +134,8 @@ export class SpaceliftApi implements ISpaceliftApi {
     if (!response.ok) {
       await throwResponseError(response);
     }
-    const { connected, viewer } = await response.json();
-    return { enabled: true, connected: Boolean(connected), viewer: viewer ?? null };
+    const { connected } = await response.json();
+    return { enabled: true, connected: Boolean(connected) };
   }
 
   startOAuth(): Promise<{ authorizationUrl: string }> {

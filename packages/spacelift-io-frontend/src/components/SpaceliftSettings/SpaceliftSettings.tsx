@@ -1,21 +1,50 @@
 import { InfoCard } from '@backstage/core-components';
+import { useApi } from '@backstage/frontend-plugin-api';
 import { Avatar, Box, Button, Chip, CircularProgress, Typography } from '@material-ui/core';
 import { Alert } from '@material-ui/lab';
+import { useEffect, useState } from 'react';
+import { ISpaceliftApi, spaceliftApiRef, SpaceliftViewer } from '../../api/SpaceliftApiClient';
 import { useSpaceliftAuth } from '../../hooks/useSpaceliftAuth';
 import { ConnectSpaceliftPrompt } from '../ConnectSpaceliftPrompt';
 
 export const SpaceliftSettings = () => {
+  const spaceliftApi = useApi<ISpaceliftApi>(spaceliftApiRef);
   const {
     loading,
     oauthEnabled,
     connected,
-    viewer,
     connecting,
     error,
     connect,
     disconnect,
     clearError,
   } = useSpaceliftAuth();
+  const [viewer, setViewer] = useState<SpaceliftViewer | null>(null);
+
+  useEffect(() => {
+    if (!connected) {
+      setViewer(null);
+      return undefined;
+    }
+
+    let cancelled = false;
+    spaceliftApi
+      .getViewer()
+      .then(result => {
+        if (!cancelled) {
+          setViewer(result);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setViewer(null);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [connected, spaceliftApi]);
 
   return (
     <Box px={3} display="flex" flexDirection="column" style={{ gap: '16px' }}>

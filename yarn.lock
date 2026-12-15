@@ -7609,6 +7609,8 @@ __metadata:
     "@types/react": "npm:^18.0.0"
     "@types/react-dom": "npm:^18.0.0"
     eslint-plugin-react-hooks: "npm:^4.6.2"
+    graphql: "npm:^16.8.1"
+    graphql-request: "npm:^7.1.2"
     luxon: "npm:^3.6.1"
     msw: "npm:^1.0.0"
     react: "npm:^18.0.0"

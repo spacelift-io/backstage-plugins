@@ -77,6 +77,8 @@
     "@material-ui/icons": "^4.9.1",
     "@material-ui/lab": "^4.0.0-alpha.61",
     "eslint-plugin-react-hooks": "^4.6.2",
+    "graphql": "^16.8.1",
+    "graphql-request": "^7.1.2",
     "luxon": "^3.6.1",
     "react": "^18.0.0",
     "react-dom": "^18.0.0",

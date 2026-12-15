@@ -2,8 +2,7 @@ import { HttpAuthService, LoggerService } from '@backstage/backend-plugin-api';
 import express from 'express';
 import Router from 'express-promise-router';
 import { getUserEntityRef } from '../../helpers/auth';
-import { SpaceliftNotConnectedError, SpaceliftOAuthError } from '../../helpers/errors';
-import { SpaceliftViewer } from '../Spacelift/types';
+import { SpaceliftOAuthError } from '../../helpers/errors';
 import { SpaceliftOAuthService } from './oauth.service';
 
 export const OAUTH_CONNECTED_MESSAGE = 'spacelift-oauth-connected';
@@ -54,39 +53,19 @@ export function createOAuthRouter({
   oauthService,
   logger,
   appOrigin,
-  getViewer,
 }: {
   httpAuth: HttpAuthService;
   oauthService: SpaceliftOAuthService;
   logger: LoggerService;
   appOrigin?: string;
-  getViewer?: (accessToken: string) => Promise<SpaceliftViewer | null>;
 }): express.Router {
   const router = Router();
 
   router.get('/oauth/status', async (req, res) => {
     try {
       const userEntityRef = await getUserEntityRef(httpAuth, req);
-
-      if (!getViewer) {
-        const connected = await oauthService.isConnected(userEntityRef);
-        res.json({ connected, viewer: null });
-        return;
-      }
-
-      try {
-        const accessToken = await oauthService.getAccessToken(userEntityRef);
-        const viewer = await getViewer(accessToken);
-        res.json({ connected: true, viewer });
-      } catch (error) {
-        if (error instanceof SpaceliftNotConnectedError) {
-          res.json({ connected: false, viewer: null });
-          return;
-        }
-        const message = error instanceof Error ? error.message : String(error);
-        logger.warn(`Failed to load Spacelift viewer for ${userEntityRef}: ${message}`);
-        res.json({ connected: true, viewer: null });
-      }
+      const connected = await oauthService.isConnected(userEntityRef);
+      res.json({ connected });
     } catch (error) {
       sendError(res, logger, error, 'Error checking Spacelift connection');
     }
