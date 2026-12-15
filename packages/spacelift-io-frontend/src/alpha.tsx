@@ -1,17 +1,14 @@
 import {
-  createApiFactory,
-  discoveryApiRef,
-  fetchApiRef,
-} from "@backstage/core-plugin-api";
-import {
   ApiBlueprint,
+  coreApis,
+  createApiFactory,
   createFrontendPlugin,
   createRouteRef,
   PageBlueprint,
-} from "@backstage/frontend-plugin-api";
-import CloudQueueIcon from "@material-ui/icons/CloudQueue";
-
+  SubPageBlueprint,
+} from '@backstage/frontend-plugin-api';
 import { SpaceliftApi, spaceliftApiRef } from "./api/SpaceliftApiClient";
+import { SpaceliftIcon } from "./components/SpaceliftIcon";
 
 const rootRouteRef = createRouteRef();
 
@@ -27,8 +24,8 @@ const spaceliftApiExtension = ApiBlueprint.make({
       createApiFactory({
         api: spaceliftApiRef,
         deps: {
-          discoveryApi: discoveryApiRef,
-          fetchApi: fetchApiRef,
+          discoveryApi: coreApis.discovery,
+          fetchApi: coreApis.fetch,
         },
         factory: ({ discoveryApi, fetchApi }) =>
           new SpaceliftApi(discoveryApi, fetchApi),
@@ -45,9 +42,27 @@ const spaceliftPageExtension = PageBlueprint.make({
   params: {
     path: "/spacelift",
     title: "Spacelift",
-    icon: <CloudQueueIcon fontSize="inherit" />,
+    icon: <SpaceliftIcon />,
     routeRef: rootRouteRef,
     loader: () => import("./components/Stacks").then((m) => <m.StacksPage />),
+  },
+});
+
+/**
+ * Settings sub-page extension for managing the user's Spacelift connection.
+ *
+ * @alpha
+ */
+const spaceliftSettingsExtension = SubPageBlueprint.make({
+  name: "settings",
+  attachTo: { id: "page:user-settings", input: "pages" },
+  params: {
+    path: "spacelift",
+    title: "Spacelift",
+    loader: () =>
+      import("./components/SpaceliftSettings").then((m) => (
+        <m.SpaceliftSettings />
+      )),
   },
 });
 
@@ -58,7 +73,11 @@ const spaceliftPageExtension = PageBlueprint.make({
  */
 export default createFrontendPlugin({
   pluginId: "spacelift",
-  extensions: [spaceliftApiExtension, spaceliftPageExtension],
+  extensions: [
+    spaceliftApiExtension,
+    spaceliftPageExtension,
+    spaceliftSettingsExtension,
+  ],
   routes: {
     root: rootRouteRef,
   },
