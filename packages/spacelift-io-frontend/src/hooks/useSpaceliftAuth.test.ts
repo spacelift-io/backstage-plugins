@@ -13,16 +13,19 @@ const mockSpaceliftApi = {
   getOAuthStatus: jest.fn(),
   startOAuth: jest.fn(),
   disconnectOAuth: jest.fn(),
+  getBackendOrigin: jest.fn(),
 };
 
 const mockUseApi = useApi as jest.Mock;
+const backendOrigin = 'http://localhost:7007';
 
 describe('useSpaceliftAuth', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
     mockUseApi.mockReturnValue(mockSpaceliftApi);
-    mockSpaceliftApi.getOAuthStatus.mockResolvedValue({ enabled: true, connected: false });
+    mockSpaceliftApi.getOAuthStatus.mockResolvedValue({ connected: false });
+    mockSpaceliftApi.getBackendOrigin.mockResolvedValue(backendOrigin);
   });
 
   afterEach(() => {
@@ -31,19 +34,17 @@ describe('useSpaceliftAuth', () => {
     jest.restoreAllMocks();
   });
 
-  it('should default to OAuth enabled with loading true until initial status resolves', async () => {
-    mockSpaceliftApi.getOAuthStatus.mockResolvedValueOnce({ enabled: true, connected: true });
+  it('should start with loading true until initial status resolves', async () => {
+    mockSpaceliftApi.getOAuthStatus.mockResolvedValueOnce({ connected: true });
 
     const { result } = renderHook(() => useSpaceliftAuth());
     expect(result.current.loading).toBe(true);
-    expect(result.current.oauthEnabled).toBe(true);
 
     await act(async () => {
       await Promise.resolve();
     });
 
     expect(result.current.loading).toBe(false);
-    expect(result.current.oauthEnabled).toBe(true);
     expect(result.current.connected).toBe(true);
     expect(result.current.error).toBeNull();
   });
@@ -118,11 +119,19 @@ describe('useSpaceliftAuth', () => {
       await result.current.connect();
     });
 
-    // Unrelated messages are ignored.
+    // Unrelated messages or messages from another origin are ignored.
     act(() => {
       window.dispatchEvent(
         new MessageEvent('message', {
+          origin: backendOrigin,
           data: { type: 'other-message' },
+          source: popup as unknown as Window,
+        })
+      );
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: 'https://evil.example',
+          data: { type: 'spacelift-oauth-connected' },
           source: popup as unknown as Window,
         })
       );
@@ -132,6 +141,7 @@ describe('useSpaceliftAuth', () => {
     act(() => {
       window.dispatchEvent(
         new MessageEvent('message', {
+          origin: backendOrigin,
           data: { type: 'spacelift-oauth-connected' },
           source: popup as unknown as Window,
         })

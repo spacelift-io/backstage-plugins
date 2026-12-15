@@ -16,7 +16,7 @@ const jsonResponse = (body: unknown, status = 200, contentType = 'application/js
   ({
     status,
     headers: new Headers(contentType ? { 'content-type': contentType } : {}),
-    text: async () => JSON.stringify(body),
+    text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
   }) as unknown as Response;
 
 describe('createRouter', () => {
@@ -58,7 +58,7 @@ describe('createRouter', () => {
   });
 
   describe('POST /graphql', () => {
-    it('should forward query, variables, and operationName to Spacelift with the user access token', async () => {
+    it('should forward query, variables, and operationName with timeout signal and nosniff', async () => {
       const upstreamBody = { data: { stacks: [{ id: 'stack-1' }] } };
       mockFetch.mockResolvedValueOnce(jsonResponse(upstreamBody));
 
@@ -71,23 +71,31 @@ describe('createRouter', () => {
         });
 
       expect(response.status).toEqual(200);
+      expect(response.headers['x-content-type-options']).toEqual('nosniff');
       expect(response.body).toEqual(upstreamBody);
-      expect(mockFetch).toHaveBeenCalledWith(graphqlEndpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${userAccessToken}`,
-        },
-        body: JSON.stringify({
-          query: 'query GetStacks($id: ID) { stacks { id } }',
-          variables: { id: 'stack-1' },
-          operationName: 'GetStacks',
-        }),
-      });
+      expect(mockFetch).toHaveBeenCalledWith(
+        graphqlEndpoint,
+        expect.objectContaining({
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${userAccessToken}`,
+          },
+          body: JSON.stringify({
+            query: 'query GetStacks($id: ID) { stacks { id } }',
+            variables: { id: 'stack-1' },
+            operationName: 'GetStacks',
+          }),
+          redirect: 'error',
+          signal: expect.any(AbortSignal),
+        })
+      );
     });
 
     it('should omit undefined variables and operationName when forwarding', async () => {
-      mockFetch.mockResolvedValueOnce(jsonResponse({ data: { stacks: [] } }, 200, ''));
+      mockFetch.mockResolvedValueOnce(
+        jsonResponse({ data: { stacks: [] } }, 200, 'application/graphql-response+json; charset=utf-8')
+      );
 
       const response = await request(app)
         .post('/graphql')
@@ -95,14 +103,12 @@ describe('createRouter', () => {
 
       expect(response.status).toEqual(200);
       expect(response.body).toEqual({ data: { stacks: [] } });
-      expect(mockFetch).toHaveBeenCalledWith(graphqlEndpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${userAccessToken}`,
-        },
-        body: JSON.stringify({ query: '{ stacks { id } }' }),
-      });
+      expect(mockFetch).toHaveBeenCalledWith(
+        graphqlEndpoint,
+        expect.objectContaining({
+          body: JSON.stringify({ query: '{ stacks { id } }' }),
+        })
+      );
     });
 
     it('should return 400 when query is missing or blank', async () => {
@@ -114,6 +120,43 @@ describe('createRouter', () => {
       expect(blank.status).toEqual(400);
       expect(blank.body).toEqual({ error: 'Missing GraphQL query' });
       expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    it('should return 400 when variables is not a plain object', async () => {
+      const arrayVars = await request(app)
+        .post('/graphql')
+        .send({ query: '{ stacks { id } }', variables: ['a'] });
+      expect(arrayVars.status).toEqual(400);
+      expect(arrayVars.body).toEqual({ error: 'GraphQL variables must be a JSON object' });
+
+      const nullVars = await request(app)
+        .post('/graphql')
+        .send({ query: '{ stacks { id } }', variables: null });
+      expect(nullVars.status).toEqual(400);
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    it('should return 400 when operationName is not a string', async () => {
+      const response = await request(app)
+        .post('/graphql')
+        .send({ query: '{ stacks { id } }', operationName: 123 });
+
+      expect(response.status).toEqual(400);
+      expect(response.body).toEqual({ error: 'GraphQL operationName must be a string' });
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    it('should return 502 when Spacelift returns a non-JSON response', async () => {
+      mockFetch.mockResolvedValueOnce(jsonResponse('<html>Bad Gateway</html>', 502, 'text/html'));
+
+      const response = await request(app)
+        .post('/graphql')
+        .send({ query: '{ stacks { id } }' });
+
+      expect(response.status).toEqual(502);
+      expect(response.headers['content-type']).toMatch(/application\/json/);
+      expect(response.headers['x-content-type-options']).toEqual('nosniff');
+      expect(response.body).toEqual({ error: 'Unexpected response from Spacelift' });
     });
 
     it('should return 401 with SPACELIFT_NOT_CONNECTED when the user has no connection', async () => {

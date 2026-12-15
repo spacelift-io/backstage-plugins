@@ -12,11 +12,6 @@ const mockLogger = mockServices.logger.mock();
 const hostUrl = 'test.spacelift.io';
 const endpoint = `https://${hostUrl}/graphql`;
 const accessToken = 'test-access-token';
-const authorizationHeader = { Authorization: `Bearer ${accessToken}` };
-
-const checkGqlQuery = (query: string) => {
-  return expect.arrayContaining([expect.stringContaining(query)]);
-};
 
 describe('createSpaceliftService', () => {
   let service: ReturnType<typeof createSpaceliftService>;
@@ -27,17 +22,19 @@ describe('createSpaceliftService', () => {
   });
 
   describe('logout', () => {
-    it('should call the logout mutation with the given access token', async () => {
+    it('should call the logout mutation with the given access token and timeout signal', async () => {
       (request as jest.Mock).mockResolvedValueOnce({ logout: { id: 'sess-1' } });
 
       await service.logout(accessToken);
 
       expect(request).toHaveBeenCalledTimes(1);
       expect(request).toHaveBeenCalledWith(
-        endpoint,
-        checkGqlQuery('mutation Logout'),
-        {},
-        authorizationHeader
+        expect.objectContaining({
+          url: endpoint,
+          document: expect.arrayContaining([expect.stringContaining('mutation Logout')]),
+          requestHeaders: { Authorization: `Bearer ${accessToken}` },
+          signal: expect.any(AbortSignal),
+        })
       );
     });
   });

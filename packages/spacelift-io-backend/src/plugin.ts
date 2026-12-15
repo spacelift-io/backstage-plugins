@@ -3,15 +3,14 @@ import {
   createBackendPlugin,
   resolvePackagePath,
 } from '@backstage/backend-plugin-api';
-import type express from 'express';
 import { getUserEntityRef } from './helpers/auth';
+import { validateHostUrl } from './helpers/hostUrl';
 import { createRouter } from './router';
-import { createApiKeyTokenProvider } from './services/Spacelift/apiKeyToken';
-import { createSpaceliftService } from './services/Spacelift/Spacelift.service';
+import { createSpaceliftOAuthService } from './services/OAuth/oauth.service';
 import { createOAuthRouter } from './services/OAuth/oauthRouter';
 import { createOAuthStore } from './services/OAuth/oauthStore';
-import { createSpaceliftOAuthService } from './services/OAuth/oauth.service';
 import { createTokenCipher } from './services/OAuth/tokenCipher';
+import { createSpaceliftService } from './services/Spacelift/Spacelift.service';
 
 /**
  * spaceliftIoPlugin backend plugin
@@ -31,83 +30,54 @@ export const spaceliftIoPlugin = createBackendPlugin({
         discovery: coreServices.discovery,
       },
       async init({ logger, httpAuth, httpRouter, config, database, discovery }) {
-        const hostUrl = config.getString('spacelift.hostUrl');
+        const hostUrl = validateHostUrl(config.getString('spacelift.hostUrl'));
         const readOnly = config.getOptionalBoolean('spacelift.readOnly') ?? false;
-        const tokenEncryptionKey = config.getOptionalString('spacelift.auth.tokenEncryptionKey');
-        const apiKey = config.getOptionalString('spacelift.auth.apiKey');
-        const apiSecret = config.getOptionalString('spacelift.auth.apiSecret');
-        const hasApiKey = Boolean(apiKey || apiSecret);
+        const tokenEncryptionKey = config.getString('spacelift.auth.tokenEncryptionKey');
 
-        if (tokenEncryptionKey && hasApiKey) {
-          throw new Error(
-            'Invalid spacelift.auth configuration: configure either tokenEncryptionKey (OAuth) or apiKey + apiSecret, not both.'
-          );
-        }
+        const spaceliftService = createSpaceliftService({ hostUrl, logger });
+        const knex = await database.getClient();
+        const store = await createOAuthStore({
+          knex,
+          migrationsDir: resolvePackagePath(
+            '@spacelift-io/backstage-integration-backend',
+            'migrations'
+          ),
+        });
+        const oauthService = createSpaceliftOAuthService({
+          hostUrl,
+          callbackUrl: `${await discovery.getExternalBaseUrl('spacelift-io')}/oauth/callback`,
+          store,
+          cipher: createTokenCipher(tokenEncryptionKey),
+          logger,
+          revokeSession: spaceliftService.logout,
+        });
 
-        let getAccessToken: (req: express.Request) => Promise<string>;
-        let onUnauthorized: ((req: express.Request) => Promise<void>) | undefined;
+        const appBaseUrl = config.getOptionalString('app.baseUrl');
+        const appOrigin = appBaseUrl ? new URL(appBaseUrl).origin : undefined;
 
-        if (tokenEncryptionKey) {
-          const spaceliftService = createSpaceliftService({ hostUrl, logger });
-          const knex = await database.getClient();
-          const store = await createOAuthStore({
-            knex,
-            migrationsDir: resolvePackagePath(
-              '@spacelift-io/backstage-integration-backend',
-              'migrations'
-            ),
-          });
-          const oauthService = createSpaceliftOAuthService({
-            hostUrl,
-            callbackUrl: `${await discovery.getExternalBaseUrl('spacelift-io')}/oauth/callback`,
-            store,
-            cipher: createTokenCipher(tokenEncryptionKey),
+        httpRouter.use(
+          createOAuthRouter({
+            httpAuth,
+            oauthService,
             logger,
-            revokeSession: spaceliftService.logout,
-          });
-
-          const appBaseUrl = config.getOptionalString('app.baseUrl');
-          const appOrigin = appBaseUrl ? new URL(appBaseUrl).origin : undefined;
-
-          httpRouter.use(
-            createOAuthRouter({
-              httpAuth,
-              oauthService,
-              logger,
-              appOrigin,
-            })
-          );
-          httpRouter.addAuthPolicy({
-            path: '/oauth/callback',
-            allow: 'unauthenticated',
-          });
-
-          getAccessToken = async req =>
-            oauthService.getAccessToken(await getUserEntityRef(httpAuth, req));
-          onUnauthorized = async req =>
-            oauthService.disconnect(await getUserEntityRef(httpAuth, req));
-        } else if (apiKey && apiSecret) {
-          const apiKeyTokenProvider = createApiKeyTokenProvider({
-            hostUrl,
-            apiKey,
-            apiSecret,
-            logger,
-          });
-          getAccessToken = () => apiKeyTokenProvider.getToken();
-        } else {
-          throw new Error(
-            'Invalid spacelift.auth configuration: provide tokenEncryptionKey for OAuth, or both apiKey and apiSecret for API key mode.'
-          );
-        }
+            appOrigin,
+          })
+        );
+        httpRouter.addAuthPolicy({
+          path: '/oauth/callback',
+          allow: 'unauthenticated',
+        });
 
         httpRouter.use(
           await createRouter({
             hostUrl,
             logger,
             readOnly,
-            getAccessToken,
-            onUnauthorized,
-          }),
+            getAccessToken: async req =>
+              oauthService.getAccessToken(await getUserEntityRef(httpAuth, req)),
+            onUnauthorized: async req =>
+              oauthService.disconnect(await getUserEntityRef(httpAuth, req)),
+          })
         );
         httpRouter.addAuthPolicy({
           path: '/health',

@@ -64,7 +64,6 @@ describe('StacksPage', () => {
       clear: mockClearStacksError,
     });
     mockUseSpaceliftAuth.mockReturnValue({
-      oauthEnabled: false,
       connected: false,
       connecting: false,
       error: null,
@@ -265,7 +264,6 @@ describe('StacksPage', () => {
       clear: mockClearStacksError,
     });
     mockUseSpaceliftAuth.mockReturnValue({
-      oauthEnabled: true,
       connected: false,
       connecting: false,
       error: null,
@@ -291,7 +289,6 @@ describe('StacksPage', () => {
       clear: mockClearStacksError,
     });
     mockUseSpaceliftAuth.mockReturnValue({
-      oauthEnabled: true,
       connected: false,
       connecting: true,
       error: null,
@@ -317,7 +314,6 @@ describe('StacksPage', () => {
       clear: mockClearTriggerRunError,
     });
     mockUseSpaceliftAuth.mockReturnValue({
-      oauthEnabled: true,
       connected: true,
       connecting: false,
       error: null,
@@ -334,7 +330,6 @@ describe('StacksPage', () => {
 
   it('displays auth error alert when authError is present', async () => {
     mockUseSpaceliftAuth.mockReturnValue({
-      oauthEnabled: true,
       connected: false,
       connecting: false,
       error: new Error('Popup blocked'),

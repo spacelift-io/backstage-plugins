@@ -3,7 +3,7 @@ import { mockServices } from '@backstage/backend-test-utils';
 import express from 'express';
 import request from 'supertest';
 import { SpaceliftOAuthError } from '../../helpers/errors';
-import { createOAuthRouter } from './oauthRouter';
+import { createOAuthRouter, OAUTH_STATE_COOKIE } from './oauthRouter';
 import { SpaceliftOAuthService } from './oauth.service';
 
 const userEntityRef = 'user:default/alice';
@@ -67,14 +67,20 @@ describe('createOAuthRouter', () => {
   });
 
   describe('GET /oauth/start', () => {
-    it('should return the authorization URL for the calling user', async () => {
+    it('should return the authorization URL and set the HttpOnly state cookie', async () => {
       const authorizationUrl = 'https://ishdril.app.spacelift.tf/oauth2/authorize?state=abc';
       mockOAuthService.createAuthorizationUrl.mockResolvedValueOnce(authorizationUrl);
 
-      const response = await request(app).get('/oauth/start');
+      const response = await request(app)
+        .get('/oauth/start')
+        .set('x-forwarded-proto', 'https');
 
       expect(response.status).toEqual(200);
       expect(response.body).toEqual({ authorizationUrl });
+      expect(response.headers['set-cookie']?.[0]).toContain(`${OAUTH_STATE_COOKIE}=abc`);
+      expect(response.headers['set-cookie']?.[0]).toContain('HttpOnly');
+      expect(response.headers['set-cookie']?.[0]).toContain('SameSite=Lax');
+      expect(response.headers['set-cookie']?.[0]).toContain('Secure');
       expect(mockOAuthService.createAuthorizationUrl).toHaveBeenCalledWith(userEntityRef);
     });
 
@@ -89,13 +95,13 @@ describe('createOAuthRouter', () => {
       expect(response.body).toEqual({ error: 'registration failed', code: 'server_error' });
     });
 
-    it('should return 500 for unexpected errors', async () => {
-      mockOAuthService.createAuthorizationUrl.mockRejectedValueOnce(new Error('boom'));
+    it('should return 500 with a generic message for unexpected errors', async () => {
+      mockOAuthService.createAuthorizationUrl.mockRejectedValueOnce(new Error('SQLITE_ERROR: boom'));
 
       const response = await request(app).get('/oauth/start');
 
       expect(response.status).toEqual(500);
-      expect(response.body).toEqual({ error: 'boom' });
+      expect(response.body).toEqual({ error: 'An unexpected internal error occurred' });
     });
 
     it('should hide the reason when an error has no message', async () => {
@@ -109,7 +115,7 @@ describe('createOAuthRouter', () => {
   });
 
   describe('GET /oauth/callback', () => {
-    it('should complete the authorization, auto-close, and notify the opener', async () => {
+    it('should complete the authorization, set security headers, clear cookie, and notify opener', async () => {
       const appWithOrigin = express().use(
         createOAuthRouter({
           httpAuth: mockHttpAuth,
@@ -120,10 +126,20 @@ describe('createOAuthRouter', () => {
       );
       mockOAuthService.completeAuthorization.mockResolvedValueOnce(undefined);
 
-      const response = await request(appWithOrigin).get('/oauth/callback?code=code-1&state=state-1');
+      const response = await request(appWithOrigin)
+        .get('/oauth/callback?code=code-1&state=state-1')
+        .set('Cookie', `other=1; ${OAUTH_STATE_COOKIE}=state-1`);
 
       expect(response.status).toEqual(200);
       expect(response.type).toEqual('text/html');
+      expect(response.headers['cache-control']).toEqual('no-store');
+      expect(response.headers['referrer-policy']).toEqual('no-referrer');
+      expect(response.headers['x-frame-options']).toEqual('DENY');
+      expect(response.headers['content-security-policy']).toMatch(
+        /^default-src 'none'; frame-ancestors 'none'; script-src 'sha256-[A-Za-z0-9+/=]+'$/
+      );
+      expect(response.headers['set-cookie']?.[0]).toContain(`${OAUTH_STATE_COOKIE}=;`);
+      expect(response.headers['set-cookie']?.[0]).toContain('Max-Age=0');
       expect(response.text).toContain('Your Spacelift account is connected');
       expect(response.text).toContain('window.close()');
       expect(response.text).toContain('spacelift-oauth-connected');
@@ -135,10 +151,31 @@ describe('createOAuthRouter', () => {
       });
     });
 
+    it('should reject callbacks missing or mismatching the state cookie', async () => {
+      const missingCookie = await request(app).get('/oauth/callback?code=code-1&state=state-1');
+      expect(missingCookie.status).toEqual(400);
+      expect(missingCookie.headers['cache-control']).toEqual('no-store');
+      expect(missingCookie.headers['x-frame-options']).toEqual('DENY');
+      expect(missingCookie.text).toContain('could not be connected');
+
+      const mismatchCookie = await request(app)
+        .get('/oauth/callback?code=code-1&state=state-1')
+        .set('Cookie', `${OAUTH_STATE_COOKIE}=different-state`);
+      expect(mismatchCookie.status).toEqual(400);
+
+      const malformedCookie = await request(app)
+        .get('/oauth/callback?code=code-1&state=state-1')
+        .set('Cookie', `${OAUTH_STATE_COOKIE}=%ZZ`);
+      expect(malformedCookie.status).toEqual(400);
+      expect(mockOAuthService.completeAuthorization).not.toHaveBeenCalled();
+    });
+
     it('should auto-close without postMessage when appOrigin is not configured', async () => {
       mockOAuthService.completeAuthorization.mockResolvedValueOnce(undefined);
 
-      const response = await request(app).get('/oauth/callback?code=code-1&state=state-1');
+      const response = await request(app)
+        .get('/oauth/callback?code=code-1&state=state-1')
+        .set('Cookie', `${OAUTH_STATE_COOKIE}=state-1`);
 
       expect(response.status).toEqual(200);
       expect(response.text).toContain('window.close()');
@@ -150,9 +187,9 @@ describe('createOAuthRouter', () => {
         new SpaceliftOAuthError('bad state', 400, 'invalid_state')
       );
 
-      const response = await request(app).get(
-        '/oauth/callback?state=%3Cscript%3Ealert(1)%3C%2Fscript%3E'
-      );
+      const response = await request(app)
+        .get('/oauth/callback?state=%3Cscript%3Ealert(1)%3C%2Fscript%3E')
+        .set('Cookie', `${OAUTH_STATE_COOKIE}=${encodeURIComponent('<script>alert(1)</script>')}`);
 
       expect(response.status).toEqual(400);
       expect(response.text).toContain('could not be connected');
@@ -168,7 +205,9 @@ describe('createOAuthRouter', () => {
         new SpaceliftOAuthError('denied', 400, 'authorization_denied')
       );
 
-      const response = await request(app).get('/oauth/callback?error=access_denied&state=state-1');
+      const response = await request(app)
+        .get('/oauth/callback?error=access_denied&state=state-1')
+        .set('Cookie', `${OAUTH_STATE_COOKIE}=state-1`);
 
       expect(response.status).toEqual(400);
       expect(mockOAuthService.completeAuthorization).toHaveBeenCalledWith({
@@ -181,7 +220,9 @@ describe('createOAuthRouter', () => {
     it('should show a 500 page for unexpected failures', async () => {
       mockOAuthService.completeAuthorization.mockRejectedValueOnce(new Error('db down'));
 
-      const response = await request(app).get('/oauth/callback?code=code-1&state=state-1');
+      const response = await request(app)
+        .get('/oauth/callback?code=code-1&state=state-1')
+        .set('Cookie', `${OAUTH_STATE_COOKIE}=state-1`);
 
       expect(response.status).toEqual(500);
       expect(response.text).toContain('could not be connected');
@@ -198,13 +239,13 @@ describe('createOAuthRouter', () => {
       expect(mockOAuthService.disconnect).toHaveBeenCalledWith(userEntityRef);
     });
 
-    it('should return 500 when disconnecting fails', async () => {
+    it('should return 500 with a generic message when disconnecting fails', async () => {
       mockOAuthService.disconnect.mockRejectedValueOnce(new Error('db down'));
 
       const response = await request(app).post('/oauth/logout');
 
       expect(response.status).toEqual(500);
-      expect(response.body).toEqual({ error: 'db down' });
+      expect(response.body).toEqual({ error: 'An unexpected internal error occurred' });
     });
   });
 });

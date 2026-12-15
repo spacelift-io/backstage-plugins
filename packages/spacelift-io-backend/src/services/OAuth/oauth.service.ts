@@ -86,7 +86,11 @@ export function createSpaceliftOAuthService({
 
   // Every failed upstream call surfaces as 502: the problem is between the plugin and Spacelift.
   const callSpacelift = async (path: string, init: RequestInit): Promise<unknown> => {
-    const response = await fetchImpl(`${baseUrl}${path}`, init);
+    const response = await fetchImpl(`${baseUrl}${path}`, {
+      ...init,
+      redirect: 'error',
+      signal: AbortSignal.timeout(15_000),
+    });
     const body: unknown = await response.json().catch(() => undefined);
 
     if (!response.ok) {

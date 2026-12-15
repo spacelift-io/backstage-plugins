@@ -32,7 +32,6 @@ export type SpaceliftViewer = {
 };
 
 export type OAuthStatus = {
-  enabled: boolean;
   connected: boolean;
 };
 
@@ -47,6 +46,7 @@ export interface ISpaceliftApi {
   getOAuthStatus(): Promise<OAuthStatus>;
   startOAuth(): Promise<{ authorizationUrl: string }>;
   disconnectOAuth(): Promise<void>;
+  getBackendOrigin(): Promise<string>;
 }
 
 export const spaceliftApiRef = createApiRef<ISpaceliftApi>().with({
@@ -81,6 +81,11 @@ export class SpaceliftApi implements ISpaceliftApi {
       await throwResponseError(response);
     }
     return response.json();
+  }
+
+  async getBackendOrigin(): Promise<string> {
+    const url = await this.discoveryApi.getBaseUrl('spacelift-io');
+    return new URL(url).origin;
   }
 
   async graphql<TData, TVariables extends Variables = Variables>(
@@ -127,19 +132,14 @@ export class SpaceliftApi implements ISpaceliftApi {
   }
 
   async getOAuthStatus(): Promise<OAuthStatus> {
-    const response = await this.fetchFromBackend('/oauth/status');
-    if (response.status === 404) {
-      return { enabled: false, connected: false };
-    }
-    if (!response.ok) {
-      await throwResponseError(response);
-    }
-    const { connected } = await response.json();
-    return { enabled: true, connected: Boolean(connected) };
+    const { connected } = await this.fetchJson<{ connected: boolean }>('/oauth/status');
+    return { connected: Boolean(connected) };
   }
 
   startOAuth(): Promise<{ authorizationUrl: string }> {
-    return this.fetchJson<{ authorizationUrl: string }>('/oauth/start');
+    return this.fetchJson<{ authorizationUrl: string }>('/oauth/start', {
+      credentials: 'include',
+    });
   }
 
   async disconnectOAuth(): Promise<void> {

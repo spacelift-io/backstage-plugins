@@ -25,7 +25,6 @@ describe('SpaceliftSettings', () => {
     jest.clearAllMocks();
     mockUseSpaceliftAuth.mockReturnValue({
       loading: false,
-      oauthEnabled: true,
       connected: false,
       connecting: false,
       error: null,
@@ -38,7 +37,6 @@ describe('SpaceliftSettings', () => {
   it('shows a loading indicator while checking OAuth status', async () => {
     mockUseSpaceliftAuth.mockReturnValue({
       loading: true,
-      oauthEnabled: true,
       connected: false,
       connecting: false,
       error: null,
@@ -52,30 +50,9 @@ describe('SpaceliftSettings', () => {
     expect(
       await screen.findByLabelText('Checking Spacelift connection')
     ).toBeInTheDocument();
-    expect(screen.queryByText(/uses a shared Spacelift API key/i)).not.toBeInTheDocument();
   });
 
-  it('shows shared API key message when OAuth is not enabled', async () => {
-    mockUseSpaceliftAuth.mockReturnValue({
-      loading: false,
-      oauthEnabled: false,
-      connected: false,
-      connecting: false,
-      error: null,
-      connect: mockConnect,
-      disconnect: mockDisconnect,
-      clearError: mockClearError,
-    });
-
-    await renderSettings();
-
-    expect(
-      await screen.findByText(/uses a shared Spacelift API key/i)
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
-  });
-
-  it('shows Connect button when OAuth is enabled and not connected', async () => {
+  it('shows Connect button when not connected', async () => {
     await renderSettings();
 
     const button = await screen.findByRole('button', { name: /Connect with Spacelift/i });
@@ -85,7 +62,7 @@ describe('SpaceliftSettings', () => {
 
   it('disables Connect button while connecting', async () => {
     mockUseSpaceliftAuth.mockReturnValue({
-      oauthEnabled: true,
+      loading: false,
       connected: false,
       connecting: true,
       error: null,
@@ -97,6 +74,26 @@ describe('SpaceliftSettings', () => {
     await renderSettings();
 
     expect(await screen.findByRole('button', { name: /Connecting\.\.\./i })).toBeDisabled();
+  });
+
+  it('shows a loading indicator while fetching viewer details', async () => {
+    mockGetViewer.mockReturnValueOnce(new Promise(() => {}));
+    mockUseSpaceliftAuth.mockReturnValue({
+      loading: false,
+      connected: true,
+      connecting: false,
+      error: null,
+      connect: mockConnect,
+      disconnect: mockDisconnect,
+      clearError: mockClearError,
+    });
+
+    await renderSettings();
+
+    expect(
+      await screen.findByLabelText('Loading Spacelift account details')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Your Spacelift account is connected/i)).not.toBeInTheDocument();
   });
 
   it('shows Disconnect button and viewer details when connected', async () => {
@@ -112,7 +109,6 @@ describe('SpaceliftSettings', () => {
     });
     mockUseSpaceliftAuth.mockReturnValue({
       loading: false,
-      oauthEnabled: true,
       connected: true,
       connecting: false,
       error: null,
@@ -135,9 +131,29 @@ describe('SpaceliftSettings', () => {
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
   });
 
+  it('shows fallback connected message when viewer fails to load', async () => {
+    mockGetViewer.mockRejectedValueOnce(new Error('viewer unavailable'));
+    mockUseSpaceliftAuth.mockReturnValue({
+      loading: false,
+      connected: true,
+      connecting: false,
+      error: null,
+      connect: mockConnect,
+      disconnect: mockDisconnect,
+      clearError: mockClearError,
+    });
+
+    await renderSettings();
+
+    expect(
+      await screen.findByText(/Your Spacelift account is connected/i)
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Disconnect/i })).toBeInTheDocument();
+  });
+
   it('shows error alert and clears it on close', async () => {
     mockUseSpaceliftAuth.mockReturnValue({
-      oauthEnabled: true,
+      loading: false,
       connected: false,
       connecting: false,
       error: new Error('Logout failed'),

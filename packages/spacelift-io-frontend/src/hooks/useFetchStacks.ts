@@ -23,6 +23,8 @@ export const useFetchStacks = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
   const pendingStatesRef = useRef<Map<string, PendingState>>(new Map());
+  const mountedRef = useRef(true);
+  const inFlightRef = useRef(false);
 
   const reconcilePendingStates = useCallback((incoming: Stack[]): Stack[] => {
     const pending = pendingStatesRef.current;
@@ -45,22 +47,37 @@ export const useFetchStacks = () => {
   }, []);
 
   const fetchStacks = useCallback(async () => {
+    if (inFlightRef.current) {
+      return;
+    }
+    inFlightRef.current = true;
     try {
       const response = await spaceliftApi.getStacks();
+      if (!mountedRef.current) return;
       setStacks(reconcilePendingStates(response));
       setError(null);
     } catch (err) {
+      if (!mountedRef.current) return;
       setError(err as Error);
-      setStacks([]);
+      if (isSpaceliftNotConnectedError(err)) {
+        setStacks([]);
+      }
     } finally {
-      setLoading(false);
+      inFlightRef.current = false;
+      if (mountedRef.current) {
+        setLoading(false);
+      }
     }
   }, [reconcilePendingStates, spaceliftApi]);
 
   const notConnected = isSpaceliftNotConnectedError(error);
 
   useEffect(() => {
+    mountedRef.current = true;
     fetchStacks();
+    return () => {
+      mountedRef.current = false;
+    };
   }, [fetchStacks]);
 
   useEffect(() => {

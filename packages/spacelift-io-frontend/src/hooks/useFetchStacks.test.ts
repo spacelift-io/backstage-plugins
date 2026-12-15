@@ -84,6 +84,61 @@ describe('useFetchStacks', () => {
     expect(mockSpaceliftApi.getStacks).toHaveBeenCalledTimes(1);
   });
 
+  it('should keep existing stacks on transient poll errors and clear them on not-connected errors', async () => {
+    const mockStacks = generateMockStacks(2);
+    const transientError = new Error('Temporary network error');
+    const notConnectedError = new SpaceliftApiError(
+      'Connect your Spacelift account to continue',
+      401,
+      SPACELIFT_NOT_CONNECTED_CODE
+    );
+    mockSpaceliftApi.getStacks
+      .mockResolvedValueOnce(mockStacks)
+      .mockRejectedValueOnce(transientError)
+      .mockRejectedValueOnce(notConnectedError);
+
+    const { result } = renderHook(() => useFetchStacks());
+
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(result.current.stacks).toEqual(mockStacks);
+
+    await act(async () => {
+      jest.advanceTimersByTime(POLL_INTERVAL);
+    });
+    expect(result.current.error).toEqual(transientError);
+    expect(result.current.stacks).toEqual(mockStacks);
+
+    await act(async () => {
+      jest.advanceTimersByTime(POLL_INTERVAL);
+    });
+    expect(result.current.error).toEqual(notConnectedError);
+    expect(result.current.stacks).toEqual([]);
+  });
+
+  it('should skip overlapping polls while a fetch is already in flight', async () => {
+    let resolveFirst!: (value: ReturnType<typeof generateMockStacks>) => void;
+    mockSpaceliftApi.getStacks.mockReturnValueOnce(
+      new Promise(resolve => {
+        resolveFirst = resolve;
+      })
+    );
+
+    renderHook(() => useFetchStacks());
+    expect(mockSpaceliftApi.getStacks).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      jest.advanceTimersByTime(POLL_INTERVAL);
+    });
+    expect(mockSpaceliftApi.getStacks).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveFirst(generateMockStacks(1));
+      await Promise.resolve();
+    });
+  });
+
   it('should poll for stacks at the defined interval', async () => {
     const mockStacks1 = generateMockStacks(2);
     const mockStacks2 = generateMockStacks(3);

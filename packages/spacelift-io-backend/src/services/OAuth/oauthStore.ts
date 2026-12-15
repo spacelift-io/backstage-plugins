@@ -84,12 +84,17 @@ export async function createOAuthStore({
       await knex('oauth_clients').where({ host }).delete();
     },
     saveAuthorizationState: async authorizationState => {
-      await knex('oauth_states').insert({
-        state: authorizationState.state,
-        user_entity_ref: authorizationState.userEntityRef,
-        client_id: authorizationState.clientId,
-        code_verifier: authorizationState.codeVerifier,
-        expires_at: authorizationState.expiresAt,
+      await knex.transaction(async trx => {
+        await trx('oauth_states')
+          .where({ user_entity_ref: authorizationState.userEntityRef })
+          .delete();
+        await trx('oauth_states').insert({
+          state: authorizationState.state,
+          user_entity_ref: authorizationState.userEntityRef,
+          client_id: authorizationState.clientId,
+          code_verifier: authorizationState.codeVerifier,
+          expires_at: authorizationState.expiresAt,
+        });
       });
     },
     consumeAuthorizationState: async (state, now) => {

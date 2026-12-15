@@ -17,7 +17,6 @@ export const useSpaceliftAuth = ({
 }: UseSpaceliftAuthOptions = {}) => {
   const spaceliftApi = useApi<ISpaceliftApi>(spaceliftApiRef);
   const [loading, setLoading] = useState(true);
-  const [oauthEnabled, setOAuthEnabled] = useState(true);
   const [connected, setConnected] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<Error | null>(null);
@@ -47,7 +46,6 @@ export const useSpaceliftAuth = ({
       .getOAuthStatus()
       .then(status => {
         if (!mountedRef.current) return;
-        setOAuthEnabled(status.enabled);
         setConnected(status.connected);
       })
       .catch(err => {
@@ -71,7 +69,10 @@ export const useSpaceliftAuth = ({
     setConnecting(true);
 
     try {
-      const { authorizationUrl } = await spaceliftApi.startOAuth();
+      const [{ authorizationUrl }, expectedOrigin] = await Promise.all([
+        spaceliftApi.startOAuth(),
+        spaceliftApi.getBackendOrigin(),
+      ]);
       const popup = window.open(
         authorizationUrl,
         'spacelift-oauth',
@@ -86,7 +87,6 @@ export const useSpaceliftAuth = ({
 
       const finishConnection = () => {
         stopPolling();
-        setOAuthEnabled(true);
         setConnected(true);
         setConnecting(false);
         if (!popup.closed) {
@@ -96,7 +96,11 @@ export const useSpaceliftAuth = ({
       };
 
       const onMessage = (event: MessageEvent) => {
-        if (event.source !== popup || event.data?.type !== OAUTH_CONNECTED_MESSAGE) {
+        if (
+          event.origin !== expectedOrigin ||
+          event.source !== popup ||
+          event.data?.type !== OAUTH_CONNECTED_MESSAGE
+        ) {
           return;
         }
         finishConnection();
@@ -151,7 +155,6 @@ export const useSpaceliftAuth = ({
 
   return {
     loading,
-    oauthEnabled,
     connected,
     connecting,
     error,

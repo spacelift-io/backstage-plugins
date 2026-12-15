@@ -9,25 +9,20 @@ import { ConnectSpaceliftPrompt } from '../ConnectSpaceliftPrompt';
 
 export const SpaceliftSettings = () => {
   const spaceliftApi = useApi<ISpaceliftApi>(spaceliftApiRef);
-  const {
-    loading,
-    oauthEnabled,
-    connected,
-    connecting,
-    error,
-    connect,
-    disconnect,
-    clearError,
-  } = useSpaceliftAuth();
+  const { loading, connected, connecting, error, connect, disconnect, clearError } =
+    useSpaceliftAuth();
   const [viewer, setViewer] = useState<SpaceliftViewer | null>(null);
+  const [viewerLoading, setViewerLoading] = useState(false);
 
   useEffect(() => {
     if (!connected) {
       setViewer(null);
+      setViewerLoading(false);
       return undefined;
     }
 
     let cancelled = false;
+    setViewerLoading(true);
     spaceliftApi
       .getViewer()
       .then(result => {
@@ -38,6 +33,11 @@ export const SpaceliftSettings = () => {
       .catch(() => {
         if (!cancelled) {
           setViewer(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setViewerLoading(false);
         }
       });
 
@@ -57,14 +57,11 @@ export const SpaceliftSettings = () => {
         <Box display="flex" flexDirection="column" alignItems="flex-start" style={{ gap: '16px' }}>
           {loading ? (
             <CircularProgress size={24} aria-label="Checking Spacelift connection" />
-          ) : !oauthEnabled ? (
-            <Typography variant="body1">
-              This Backstage instance uses a shared Spacelift API key. Per-user authentication is
-              not enabled.
-            </Typography>
           ) : connected ? (
             <>
-              {viewer ? (
+              {viewerLoading ? (
+                <CircularProgress size={24} aria-label="Loading Spacelift account details" />
+              ) : viewer ? (
                 <Box display="flex" flexDirection="column" style={{ gap: '8px' }}>
                   <Box display="flex" alignItems="center" style={{ gap: '12px' }}>
                     {viewer.avatarURL && <Avatar src={viewer.avatarURL} alt={viewer.name} />}

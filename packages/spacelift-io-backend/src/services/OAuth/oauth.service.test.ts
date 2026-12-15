@@ -12,7 +12,7 @@ const databases = TestDatabases.create({ ids: ['SQLITE_3'] });
 const hostUrl = 'ishdril.app.spacelift.tf';
 const callbackUrl = 'http://localhost:7007/api/spacelift-io/oauth/callback';
 const userEntityRef = 'user:default/alice';
-const cipher = createTokenCipher('test-encryption-secret');
+const cipher = createTokenCipher('test-encryption-secret-at-least-32-chars!');
 
 const jsonResponse = (status: number, body: unknown) =>
   ({
@@ -102,7 +102,7 @@ describe('createSpaceliftOAuthService', () => {
       const state = params.get('state') as string;
       const stored = await store.consumeAuthorizationState(state, new Date());
 
-      expect(stored?.codeVerifier).toMatch(/^[^.]+\.[^.]+\.[^.]+$/);
+      expect(stored?.codeVerifier).toMatch(/^v1\.[^.]+\.[^.]+\.[^.]+$/);
       expect(cipher.decrypt(stored!.codeVerifier)).toMatch(/^[A-Za-z0-9\-_]{43}$/);
     });
 
@@ -205,7 +205,7 @@ describe('createSpaceliftOAuthService', () => {
         hostUrl,
         callbackUrl,
         store,
-        cipher: createTokenCipher('a-different-encryption-key'),
+        cipher: createTokenCipher('a-different-encryption-key-at-least-32-chars!'),
         logger,
         fetchImpl: fetchImpl as unknown as typeof fetch,
       });
@@ -442,7 +442,7 @@ describe('createSpaceliftOAuthService', () => {
         hostUrl,
         callbackUrl,
         store,
-        cipher: createTokenCipher('a-different-encryption-key'),
+        cipher: createTokenCipher('a-different-encryption-key-at-least-32-chars!'),
         logger,
         fetchImpl: fetchImpl as unknown as typeof fetch,
       });

@@ -206,8 +206,14 @@ describe('SpaceliftApiClient', () => {
     });
   });
 
+  describe('getBackendOrigin', () => {
+    it('should return the origin of the discovered backend URL', async () => {
+      await expect(client.getBackendOrigin()).resolves.toBe(mockHost);
+    });
+  });
+
   describe('getOAuthStatus', () => {
-    it('should return enabled and connected when OAuth is active', async () => {
+    it('should return connected state', async () => {
       fetchSpy.mockResolvedValueOnce({
         ok: true,
         status: 200,
@@ -215,24 +221,12 @@ describe('SpaceliftApiClient', () => {
       });
 
       await expect(client.getOAuthStatus()).resolves.toEqual({
-        enabled: true,
         connected: true,
       });
       expect(fetchApi.fetch).toHaveBeenCalledWith(`${mockHost}/api/spacelift-io/oauth/status`);
     });
 
-    it('should return enabled false when the backend returns 404 (API key mode)', async () => {
-      fetchSpy.mockResolvedValueOnce({
-        ok: false,
-        status: 404,
-        statusText: 'Not Found',
-        json: async () => ({}),
-      });
-
-      await expect(client.getOAuthStatus()).resolves.toEqual({ enabled: false, connected: false });
-    });
-
-    it('should throw on other error responses', async () => {
+    it('should throw on error responses', async () => {
       fetchSpy.mockResolvedValueOnce({
         ok: false,
         status: 500,
@@ -245,7 +239,7 @@ describe('SpaceliftApiClient', () => {
   });
 
   describe('startOAuth', () => {
-    it('should return the authorization URL', async () => {
+    it('should return the authorization URL with credentials included for the state cookie', async () => {
       fetchSpy.mockResolvedValueOnce({
         ok: true,
         status: 200,
@@ -255,7 +249,9 @@ describe('SpaceliftApiClient', () => {
       await expect(client.startOAuth()).resolves.toEqual({
         authorizationUrl: 'https://ishdril.app.spacelift.tf/oauth2/authorize',
       });
-      expect(fetchApi.fetch).toHaveBeenCalledWith(`${mockHost}/api/spacelift-io/oauth/start`);
+      expect(fetchApi.fetch).toHaveBeenCalledWith(`${mockHost}/api/spacelift-io/oauth/start`, {
+        credentials: 'include',
+      });
     });
 
     it('should throw on error responses', async () => {

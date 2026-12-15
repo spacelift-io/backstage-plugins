@@ -4,6 +4,8 @@ import Router from 'express-promise-router';
 import { Kind, parse } from 'graphql';
 import { SpaceliftNotConnectedError } from './helpers/errors';
 
+const UPSTREAM_TIMEOUT_MS = 15_000;
+
 function sendError(res: express.Response, logger: LoggerService, error: unknown, context: string) {
   logger.error(`${context}:`, error as Error);
 
@@ -22,11 +24,20 @@ function sendError(res: express.Response, logger: LoggerService, error: unknown,
 }
 
 function hasNonQueryOperation(query: string): boolean {
-  const document = parse(query);
+  const document = parse(query, { maxTokens: 1000 });
   return document.definitions.some(
     definition =>
       definition.kind === Kind.OPERATION_DEFINITION && definition.operation !== 'query'
   );
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isJsonContentType(contentType: string): boolean {
+  const mediaType = contentType.split(';')[0].trim().toLowerCase();
+  return mediaType === 'application/json' || mediaType === 'application/graphql-response+json';
 }
 
 export async function createRouter({
@@ -45,7 +56,7 @@ export async function createRouter({
   fetchImpl?: typeof fetch;
 }): Promise<express.Router> {
   const router = Router();
-  router.use(express.json());
+  router.use(express.json({ limit: '100kb' }));
 
   const graphqlUrl = `https://${hostUrl}/graphql`;
 
@@ -55,9 +66,21 @@ export async function createRouter({
   });
 
   router.post('/graphql', async (req, res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+
     const query = typeof req.body?.query === 'string' ? req.body.query : '';
     if (!query.trim()) {
       res.status(400).json({ error: 'Missing GraphQL query' });
+      return;
+    }
+
+    if (req.body.variables !== undefined && !isPlainObject(req.body.variables)) {
+      res.status(400).json({ error: 'GraphQL variables must be a JSON object' });
+      return;
+    }
+
+    if (req.body.operationName !== undefined && typeof req.body.operationName !== 'string') {
+      res.status(400).json({ error: 'GraphQL operationName must be a string' });
       return;
     }
 
@@ -95,6 +118,8 @@ export async function createRouter({
           Authorization: `Bearer ${accessToken}`,
         },
         body: JSON.stringify(payload),
+        redirect: 'error',
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
       });
 
       if (upstream.status === 401 && onUnauthorized) {
@@ -107,9 +132,15 @@ export async function createRouter({
         return;
       }
 
-      const contentType = upstream.headers.get('content-type') || 'application/json';
+      const contentType = upstream.headers.get('content-type') || '';
+      if (!isJsonContentType(contentType)) {
+        logger.warn(`Unexpected upstream content-type "${contentType}" from Spacelift GraphQL`);
+        res.status(502).json({ error: 'Unexpected response from Spacelift' });
+        return;
+      }
+
       const body = await upstream.text();
-      res.status(upstream.status).type(contentType).send(body);
+      res.status(upstream.status).type('application/json').send(body);
     } catch (error) {
       sendError(res, logger, error, 'Error forwarding GraphQL request');
     }
