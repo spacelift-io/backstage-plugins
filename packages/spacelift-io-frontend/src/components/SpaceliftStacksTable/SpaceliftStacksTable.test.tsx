@@ -1,4 +1,4 @@
-import { configApiRef } from '@backstage/core-plugin-api';
+import { coreApis } from '@backstage/frontend-plugin-api';
 import { mockApis, renderInTestApp, TestApiProvider } from '@backstage/test-utils';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -26,7 +26,7 @@ const mockReadOnlyConfig = mockApis.config({
 
 const renderInTestEnv = (props: React.ComponentProps<typeof SpaceliftStacksTable>) => {
   return renderInTestApp(
-    <TestApiProvider apis={[[configApiRef, mockConfig]]}>
+    <TestApiProvider apis={[[coreApis.config, mockConfig]]}>
       <SpaceliftStacksTable {...props} />
     </TestApiProvider>
   );
@@ -228,7 +228,7 @@ describe('SpaceliftStacksTable', () => {
     const allowsRerunStack = mockStacks.find(s => ALLOW_RETRY_STATES.includes(s.state))!;
 
     await renderInTestApp(
-      <TestApiProvider apis={[[configApiRef, mockReadOnlyConfig]]}>
+      <TestApiProvider apis={[[coreApis.config, mockReadOnlyConfig]]}>
         <SpaceliftStacksTable
           stacks={[allowsRerunStack]}
           loading={false}
@@ -246,13 +246,42 @@ describe('SpaceliftStacksTable', () => {
     const allowsRerunStack = mockStacks.find(s => ALLOW_RETRY_STATES.includes(s.state))!;
 
     await renderInTestApp(
-      <TestApiProvider apis={[[configApiRef, mockReadOnlyConfig]]}>
+      <TestApiProvider apis={[[coreApis.config, mockReadOnlyConfig]]}>
         <SpaceliftStacksTable
           stacks={[allowsRerunStack]}
           loading={false}
         />
       </TestApiProvider>
     );
+
+    const rows = await screen.findAllByRole('row');
+    const row = within(rows.find(r => r.textContent?.includes(allowsRerunStack.name))!);
+    expect(row.queryByRole('button', { name: /trigger run/i })).not.toBeInTheDocument();
+  });
+
+  it('shows a disabled spinner button for the row currently triggering a run', async () => {
+    const allowsRerunStack = mockStacks.find(s => ALLOW_RETRY_STATES.includes(s.state))!;
+
+    await renderInTestEnv({
+      stacks: [allowsRerunStack],
+      loading: false,
+      triggerRun: mockTriggerRun,
+      triggeringStackId: allowsRerunStack.id,
+    });
+
+    const spinnerButton = await screen.findByRole('button', { name: /triggering run/i });
+    expect(spinnerButton).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /trigger run/i })).not.toBeInTheDocument();
+  });
+
+  it('does not render trigger button when user lacks write permission on the stack', async () => {
+    const allowsRerunStack = mockStacks.find(s => ALLOW_RETRY_STATES.includes(s.state))!;
+
+    await renderInTestEnv({
+      stacks: [{ ...allowsRerunStack, canWrite: false }],
+      loading: false,
+      triggerRun: mockTriggerRun,
+    });
 
     const rows = await screen.findAllByRole('row');
     const row = within(rows.find(r => r.textContent?.includes(allowsRerunStack.name))!);
