@@ -17,7 +17,7 @@ This frontend plugin for Backstage provides a user interface to view and interac
 
 Use this path if your app uses `@backstage/frontend-defaults` / `createApp` and feature discovery (the default for newer Backstage apps).
 
-The plugin ships a `/alpha` entry point that exports a frontend plugin with a page and API extension. On Backstage 1.51+, the page extension also contributes a sidebar nav item (title and icon).
+The plugin ships a `/alpha` entry point that exports a frontend plugin with a page extension (`/spacelift`), a **Settings → Spacelift** user settings tab (for connecting/disconnecting your Spacelift account), and an API extension. On Backstage 1.51+, the page extension also contributes a sidebar nav item (title and icon).
 
 #### Option A — Feature discovery (recommended)
 
@@ -100,20 +100,20 @@ When `readOnly: true` is set in the configuration:
 - Users will only be able to view stack information
 - This setting should match the backend configuration for consistency
 
-See the [Backend Plugin README](./packages/spacelift-io-backend/README.md) for more details on read-only mode.
+See the [Backend Plugin README](../spacelift-io-backend/README.md) for more details on read-only mode.
 
-### Important Note on Permissions
+### Authentication & Permissions
 
-This frontend plugin relies on the permissions configured for the Spacelift API Key in the backend plugin. It does not implement separate user-level permission checks within the frontend components.
+This plugin uses **per-user OAuth 2.0** handled by the backend plugin. Each user connects their own Spacelift account (from the Spacelift page or **Settings → Spacelift**), and all stack queries and run triggers execute with that user's own Spacelift permissions.
 
-Ensure that your Backstage instance has appropriate general permissions set up to control access to this plugin's pages and functionalities. This is crucial to prevent users from performing actions in Spacelift for which they are not authorized via the configured API key.
+- Users only see stacks their Spacelift account has access to.
+- The trigger run button is disabled for stacks where the user does not have write access (`canWrite`).
 
 ## Compatibility
 
 This plugin requires:
 
 - `@backstage/core-components` >= 0.18.16
-- `@backstage/core-plugin-api` >= 1.13.0
 - `@backstage/frontend-plugin-api` >= 1.0.0
 - `@backstage/plugin-catalog-react` >= 4.0.0
 
