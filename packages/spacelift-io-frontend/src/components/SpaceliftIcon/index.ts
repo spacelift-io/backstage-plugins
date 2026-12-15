@@ -1,0 +1,1 @@
+export { SpaceliftIcon } from './SpaceliftIcon';

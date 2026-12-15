@@ -2,9 +2,8 @@ import {
   createApiFactory,
   createPlugin,
   createRoutableExtension,
-  discoveryApiRef,
-  fetchApiRef,
 } from '@backstage/core-plugin-api';
+import { coreApis } from '@backstage/frontend-plugin-api';
 
 import { SpaceliftApi, spaceliftApiRef } from './api/SpaceliftApiClient';
 import { rootRouteRef } from './routes';
@@ -18,8 +17,8 @@ export const spaceliftIoPlugin = createPlugin({
     createApiFactory({
       api: spaceliftApiRef,
       deps: {
-        discoveryApi: discoveryApiRef,
-        fetchApi: fetchApiRef,
+        discoveryApi: coreApis.discovery,
+        fetchApi: coreApis.fetch,
       },
       factory: ({ discoveryApi, fetchApi }) => new SpaceliftApi(discoveryApi, fetchApi),
     }),
