@@ -1,15 +1,25 @@
 export interface Config {
   spacelift: {
-    hostUrl: string;
-    apiKey: string;
     /**
-     * @visibility secret
+     * Bare hostname of your Spacelift instance (without `https://` or path),
+     * e.g. `myorg.app.spacelift.io`.
      */
-    apiSecret: string;
+    hostUrl: string;
     /**
-     * If true, disables the ability to trigger runs. The plugin will be read-only.
+     * If true, disables mutations (such as triggering runs). The plugin will be read-only.
      * @default false
      */
     readOnly?: boolean;
+    /**
+     * Per-user OAuth authentication configuration.
+     */
+    auth: {
+      /**
+       * Secret (at least 32 characters) used to encrypt stored OAuth tokens at rest.
+       * Generate one with `openssl rand -base64 32`.
+       * @visibility secret
+       */
+      tokenEncryptionKey: string;
+    };
   };
 }
