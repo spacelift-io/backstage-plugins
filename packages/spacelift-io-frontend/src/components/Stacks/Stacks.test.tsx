@@ -1,16 +1,19 @@
-import { configApiRef } from '@backstage/core-plugin-api';
+import { coreApis } from '@backstage/frontend-plugin-api';
 import { mockApis, renderInTestApp, TestApiProvider } from '@backstage/test-utils';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React, { act } from 'react';
 
 import { generateMockStacks } from '../../__test__/mocks/stacks.ts';
+import { SPACELIFT_NOT_CONNECTED_CODE, SpaceliftApiError } from '../../api/SpaceliftApiClient';
 import { useFetchStacks } from '../../hooks/useFetchStacks';
+import { useSpaceliftAuth } from '../../hooks/useSpaceliftAuth';
 import { useTriggerRun } from '../../hooks/useTriggerRun';
 import { StacksPage } from './Stacks.tsx';
 
 // Mock the hooks
 jest.mock('../../hooks/useFetchStacks');
+jest.mock('../../hooks/useSpaceliftAuth');
 jest.mock('../../hooks/useTriggerRun');
 
 // Mock SpaceliftStacksTable for specific tests
@@ -19,12 +22,17 @@ jest.mock('../SpaceliftStacksTable', () => ({
 }));
 
 const mockUseFetchStacks = useFetchStacks as jest.Mock;
+const mockUseSpaceliftAuth = useSpaceliftAuth as jest.Mock;
 const mockUseTriggerRun = useTriggerRun as jest.Mock;
 
 const mockGetStacks = jest.fn();
+const mockUpdateStackState = jest.fn();
 const mockClearStacksError = jest.fn();
 const mockTriggerRun = jest.fn();
 const mockClearTriggerRunError = jest.fn();
+const mockConnect = jest.fn();
+const mockDisconnect = jest.fn();
+const mockClearAuthError = jest.fn();
 
 const mockConfig = mockApis.config({
   data: {
@@ -40,7 +48,7 @@ const mockReadOnlyConfig = mockApis.config({
 
 const renderInTestEnv = async (children: React.ReactNode) => {
   return renderInTestApp(
-    <TestApiProvider apis={[[configApiRef, mockConfig]]}>{children}</TestApiProvider>
+    <TestApiProvider apis={[[coreApis.config, mockConfig]]}>{children}</TestApiProvider>
   );
 };
 
@@ -52,7 +60,16 @@ describe('StacksPage', () => {
       loading: false,
       error: null,
       retry: mockGetStacks,
+      updateStackState: mockUpdateStackState,
       clear: mockClearStacksError,
+    });
+    mockUseSpaceliftAuth.mockReturnValue({
+      connected: false,
+      connecting: false,
+      error: null,
+      connect: mockConnect,
+      disconnect: mockDisconnect,
+      clearError: mockClearAuthError,
     });
     mockUseTriggerRun.mockReturnValue({
       triggerRun: mockTriggerRun,
@@ -62,12 +79,10 @@ describe('StacksPage', () => {
     });
   });
 
-  it('renders header and content', async () => {
+  it('renders stacks table content', async () => {
     await renderInTestEnv(<StacksPage />);
 
-    expect(await screen.findByRole('heading', { name: 'Spacelift' })).toBeInTheDocument();
-    expect(await screen.findByText('Manage your stacks')).toBeInTheDocument();
-    expect(await screen.findByText('List of stacks')).toBeInTheDocument();
+    expect(await screen.findByTestId('mock-spacelift-stacks-table')).toBeInTheDocument();
   });
 
   it('displays stacks error alert when stacksError is present', async () => {
@@ -128,8 +143,8 @@ describe('StacksPage', () => {
     );
   });
 
-  it('calls triggerRun and then getStacks on successful run trigger', async () => {
-    mockTriggerRun.mockResolvedValue({ id: 'run123' });
+  it('calls triggerRun and updates stack state in memory on successful run trigger', async () => {
+    mockTriggerRun.mockResolvedValue({ id: 'run123', state: 'QUEUED' });
     await renderInTestEnv(<StacksPage />);
 
     const MockSpaceliftStacksTable = require('../SpaceliftStacksTable')
@@ -147,7 +162,10 @@ describe('StacksPage', () => {
         tableProps.triggerRun('stack1');
       });
       await waitFor(() => expect(mockTriggerRun).toHaveBeenCalledWith('stack1'));
-      await waitFor(() => expect(mockGetStacks).toHaveBeenCalledTimes(1));
+      await waitFor(() =>
+        expect(mockUpdateStackState).toHaveBeenCalledWith('stack1', 'READY')
+      );
+      expect(mockGetStacks).not.toHaveBeenCalled();
     } else {
       throw new Error('SpaceliftStacksTable mock not called with expected triggerRun prop');
     }
@@ -208,7 +226,7 @@ describe('StacksPage', () => {
     });
 
     await renderInTestApp(
-      <TestApiProvider apis={[[configApiRef, mockReadOnlyConfig]]}>
+      <TestApiProvider apis={[[coreApis.config, mockReadOnlyConfig]]}>
         <StacksPage />
       </TestApiProvider>
     );
@@ -218,7 +236,7 @@ describe('StacksPage', () => {
 
   it('passes undefined triggerRun prop when readOnly is enabled', async () => {
     await renderInTestApp(
-      <TestApiProvider apis={[[configApiRef, mockReadOnlyConfig]]}>
+      <TestApiProvider apis={[[coreApis.config, mockReadOnlyConfig]]}>
         <StacksPage />
       </TestApiProvider>
     );
@@ -231,5 +249,101 @@ describe('StacksPage', () => {
       }),
       expect.anything()
     );
+  });
+
+  it('renders Connect with Spacelift card when user is not connected', async () => {
+    mockUseFetchStacks.mockReturnValue({
+      stacks: [],
+      loading: false,
+      error: new SpaceliftApiError(
+        'Connect your Spacelift account to continue',
+        401,
+        SPACELIFT_NOT_CONNECTED_CODE
+      ),
+      retry: mockGetStacks,
+      clear: mockClearStacksError,
+    });
+    mockUseSpaceliftAuth.mockReturnValue({
+      connected: false,
+      connecting: false,
+      error: null,
+      connect: mockConnect,
+      disconnect: mockDisconnect,
+      clearError: mockClearAuthError,
+    });
+
+    await renderInTestEnv(<StacksPage />);
+
+    expect(await screen.findByText('Connect your Spacelift account')).toBeInTheDocument();
+    expect(screen.queryByTestId('mock-spacelift-stacks-table')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Connect with Spacelift/i }));
+    expect(mockConnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables connect button while connecting', async () => {
+    mockUseFetchStacks.mockReturnValue({
+      stacks: [],
+      loading: false,
+      error: new SpaceliftApiError('Not connected', 401, SPACELIFT_NOT_CONNECTED_CODE),
+      retry: mockGetStacks,
+      clear: mockClearStacksError,
+    });
+    mockUseSpaceliftAuth.mockReturnValue({
+      connected: false,
+      connecting: true,
+      error: null,
+      connect: mockConnect,
+      disconnect: mockDisconnect,
+      clearError: mockClearAuthError,
+    });
+
+    await renderInTestEnv(<StacksPage />);
+
+    expect(await screen.findByRole('button', { name: /Connecting\.\.\./i })).toBeDisabled();
+  });
+
+  it('renders Connect with Spacelift card when triggerRun returns SPACELIFT_NOT_CONNECTED', async () => {
+    mockUseTriggerRun.mockReturnValue({
+      triggerRun: mockTriggerRun,
+      loading: false,
+      error: new SpaceliftApiError(
+        'Connect your Spacelift account to continue',
+        401,
+        SPACELIFT_NOT_CONNECTED_CODE
+      ),
+      clear: mockClearTriggerRunError,
+    });
+    mockUseSpaceliftAuth.mockReturnValue({
+      connected: true,
+      connecting: false,
+      error: null,
+      connect: mockConnect,
+      disconnect: mockDisconnect,
+      clearError: mockClearAuthError,
+    });
+
+    await renderInTestEnv(<StacksPage />);
+
+    expect(await screen.findByText('Connect your Spacelift account')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Disconnect/i })).not.toBeInTheDocument();
+  });
+
+  it('displays auth error alert when authError is present', async () => {
+    mockUseSpaceliftAuth.mockReturnValue({
+      connected: false,
+      connecting: false,
+      error: new Error('Popup blocked'),
+      connect: mockConnect,
+      disconnect: mockDisconnect,
+      clearError: mockClearAuthError,
+    });
+
+    await renderInTestEnv(<StacksPage />);
+
+    expect(
+      await screen.findByText('Spacelift authentication failed: Popup blocked')
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /close/i }));
+    expect(mockClearAuthError).toHaveBeenCalledTimes(1);
   });
 });
