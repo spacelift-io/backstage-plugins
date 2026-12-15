@@ -35,8 +35,8 @@ To use these plugins, you will need to install and configure both the backend an
 
 ### Prerequisites
 
-- A running Backstage instance.
-- A Spacelift account and API credentials (API Key ID and API Key Secret).
+- A running Backstage instance with a configured database (used to store encrypted per-user OAuth tokens).
+- A Spacelift account.
 
 ### Configuration Summary
 
@@ -44,10 +44,10 @@ You will need to add the following configuration to your `app-config.yaml`:
 
 ```yaml
 spacelift:
-  hostUrl: '<your-subdomain>.app.spacelift.io' # Your Spacelift instance URL (WITHOUT https://)
-  apiKey: ${SPACELIFT_API_KEY} # Your Spacelift API Key ID (for backend)
-  apiSecret: ${SPACELIFT_API_SECRET} # Your Spacelift API Key Secret (for backend)
-  readOnly: false # Optional: Set to true to disable trigger functionality (default: false)
+  hostUrl: '<your-subdomain>.app.spacelift.io' # Your Spacelift instance hostname (WITHOUT https://)
+  readOnly: false # Optional: Set to true to disable trigger functionality / mutations (default: false)
+  auth:
+    tokenEncryptionKey: ${SPACELIFT_TOKEN_ENCRYPTION_KEY} # At least 32 chars; encrypts stored OAuth tokens at rest
 ```
 
 Refer to the individual plugin READMEs for more specific installation and configuration steps.
@@ -57,18 +57,18 @@ Refer to the individual plugin READMEs for more specific installation and config
 Both plugins support a `readOnly` configuration option that disables the ability to trigger runs. When enabled:
 
 - The trigger run button is hidden in the frontend UI
-- The backend API returns `403 Forbidden` for trigger requests
-- All read operations (viewing stacks, status, etc.) continue to work normally
+- The backend API returns `403 Forbidden` for any GraphQL mutation sent to `POST /graphql`
+- All read operations (viewing stacks, status, etc.) and OAuth disconnect/logout continue to work normally
 
 This is useful for providing visibility into Spacelift stacks without allowing users to trigger runs. Set `readOnly: true` in your `app-config.yaml` to enable this mode.
 
-> **Tip:** For additional security, admins can also create a Spacelift API key with read-only permissions. This ensures write operations are disabled at the API key level, providing defense-in-depth even if the `readOnly` configuration is accidentally omitted.
+### Authentication & Permissions
 
-### Important Note on Permissions
+These plugins use **per-user OAuth 2.0 (with PKCE)**. Each Backstage user connects their own Spacelift account (from the Spacelift page or Backstage **Settings → Spacelift**), and every request runs with that user's own Spacelift permissions.
 
-These plugins operate using the permissions granted to the Spacelift API Key configured in the backend. They do not currently implement any additional user-level permission handling within Backstage.
-
-It is the responsibility of the Backstage instance administrator to ensure that appropriate Backstage permissions are configured to control access to the Spacelift plugin pages and features, thereby preventing unauthorized actions or information exposure.
+- Users only see stacks their Spacelift account has access to.
+- Stack run trigger actions are only enabled for stacks where the user has write access (`canWrite`).
+- OAuth tokens are encrypted at rest in the Backstage backend database using `spacelift.auth.tokenEncryptionKey`.
 
 ## Project Structure
 
@@ -79,23 +79,26 @@ backstage-plugins/
 ├── docs/                         # Documentation resources
 ├── packages/
 │   ├── spacelift-io-backend/     # Backend plugin package
+│   │   ├── migrations/           # Database migrations for OAuth storage
 │   │   ├── src/
 │   │   │   └── services/         # Backend services
-│   │   │       └── Spacelift/    # Spacelift API client services
+│   │   │       ├── OAuth/        # Per-user OAuth 2.0 + PKCE & encrypted token store
+│   │   │       └── Spacelift/    # Spacelift GraphQL passthrough & logout service
 │   │   └── package.json          # Backend package manifest
 │   │
 │   └── spacelift-io-frontend/    # Frontend plugin package
 │       ├── src/
-│       │   ├── api/              # API clients
-│       │   ├── components/       # React components
-│       │   └── hooks/            # React hooks
+│       │   ├── api/              # GraphQL & OAuth API client
+│       │   ├── components/       # React components (Stacks, Settings, Connect prompt)
+│       │   ├── graphql/          # GraphQL queries and mutations
+│       │   └── hooks/            # React hooks (auth, stack polling, trigger runs)
 │       └── package.json          # Frontend package manifest
 └── package.json                  # Root package manifest
 ```
 
 ### Architecture
 
-The plugins use a simple architecture where the frontend communicates with the backend via REST APIs, and the backend communicates with Spacelift via GraphQL:
+The frontend communicates with the backend via a GraphQL passthrough (`POST /graphql`) and OAuth endpoints (`/oauth/*`), and the backend forwards authenticated GraphQL requests to Spacelift on behalf of the signed-in user:
 
 ![Plugins Architecture](./docs/plugins-architecture.png)
 
@@ -105,22 +108,21 @@ _Note: The architecture diagram source is available as a DrawIO file in the [doc
 
 1. **Frontend Plugin**:
 
-   - UI Components for displaying Spacelift stacks
-   - API client for communicating with the backend plugin
-   - React hooks for data fetching with automatic polling
+   - UI components for displaying Spacelift stacks and managing the user's Spacelift connection in Backstage Settings
+   - GraphQL & OAuth API client for communicating with the backend plugin
+   - React hooks for per-user OAuth, data fetching with automatic polling, and triggering runs
 
 2. **Backend Plugin**:
 
-   - Express Router handling REST API endpoints
-   - JWT token handling and caching mechanism
-   - GraphQL client for Spacelift API communication
-   - Data validation and error handling
+   - Express router handling `POST /graphql` passthrough (with `readOnly` mutation enforcement) and `/oauth/*` endpoints
+   - Per-user OAuth 2.0 + PKCE flow with encrypted token storage and automatic refresh
+   - Request validation and error handling
 
 3. **Data Flow**:
-   - Frontend requests data from Backend
-   - Backend authenticates with Spacelift if JWT token is expired
-   - Backend fetches data from Spacelift and returns to Frontend
-   - Frontend polls for updates every 10 seconds
+   - User connects their Spacelift account via OAuth 2.0 + PKCE
+   - Frontend sends GraphQL queries/mutations to the backend `POST /graphql` endpoint
+   - Backend loads (and refreshes if needed) the user's OAuth token and forwards the request to Spacelift
+   - Frontend polls for stack updates every 10 seconds
 
 ## Contribution
 
@@ -130,10 +132,10 @@ Contributions are welcome! Please open an issue to discuss potential changes.
 
 These plugins are compatible with:
 
-| Plugin   | Backstage Compatibility                                                                                                             |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Frontend | Requires Backstage `@backstage/core-components` >= 0.18.16, `@backstage/core-plugin-api` >= 1.13.0, `@backstage/frontend-plugin-api` >= 1.0.0 |
-| Backend  | Requires Backstage `@backstage/backend-plugin-api` >= 1.12.0                                                                        |
+| Plugin   | Backstage Compatibility                                                                                     |
+| -------- | ----------------------------------------------------------------------------------------------------------- |
+| Frontend | Requires Backstage `@backstage/core-components` >= 0.18.16, `@backstage/frontend-plugin-api` >= 1.0.0       |
+| Backend  | Requires Backstage `@backstage/backend-plugin-api` >= 1.12.0                                                |
 
 We recommend using these plugins with Backstage version 1.57.0 or later to ensure full compatibility.
 
